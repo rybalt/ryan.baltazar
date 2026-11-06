@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""SessionEnd hook: wrap the ending session headless via `/session-wrap --auto`.
+
+Runs a fresh Sonnet session on a condensed transcript instead of `--resume`: a forked
+`-p` session misses the live session's prompt cache anyway, so the context size drives cost.
+
+    session-wrap-hook                               hook mode; reads SessionEnd JSON on stdin
+    session-wrap-hook condense TRANSCRIPT [--until TS]   print the condensed transcript
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+PKM = os.environ.get("SESSION_WRAP_PKM", "/opt/UnitySrc/repos/rybalt-wiki")
+MODEL = os.environ.get("SESSION_WRAP_MODEL", "sonnet")
+MAX_USD = os.environ.get("SESSION_WRAP_MAX_USD", "10")
+MIN_PROMPTS = int(os.environ.get("SESSION_WRAP_MIN_PROMPTS", "2"))
+LOGDIR = Path.home() / ".claude" / "wrap-logs"
+
+RESULT_MAX, HANDBACK_MAX, INPUT_MAX, BASH_MAX = 400, 1500, 300, 600
+
+READ_ONLY_GIT = ["status", "log", "diff", "show", "rev-parse", "rev-list", "for-each-ref", "ls-remote",
+                 "merge-base", "describe", "branch --list", "branch -a", "branch -v", "stash list",
+                 "remote -v", "worktree list"]
+READ_ONLY_GH = ["pr view", "pr list", "pr checks", "run view", "run list"]
+
+
+def load(transcript):
+    with open(transcript) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def is_real_prompt(e):
+    c = e.get("message", {}).get("content")
+    return (e.get("type") == "user" and not e.get("isMeta") and isinstance(c, str)
+            and "<agent-message" not in c and "<task-notification" not in c)
+
+
+def trunc(s, n):
+    return s if len(s) <= n else f"{s[:n]}…[+{len(s) - n}]"
+
+
+def condense(entries, until=None):
+    es = [e for e in entries if not e.get("isSidechain")
+          and (e.get("type") in ("user", "assistant") or e.get("subtype") == "compact_boundary")
+          and (until is None or e.get("timestamp", "") < until)]
+    boundaries = [i for i, e in enumerate(es) if e.get("subtype") == "compact_boundary"]
+    if boundaries:
+        es = es[boundaries[-1]:]
+
+    # Streaming writes one line per content block; regroup them by message id.
+    blocks = {}
+    for e in es:
+        if e["type"] == "assistant":
+            blocks.setdefault(e["message"]["id"], []).extend(e["message"]["content"])
+
+    out, seen, prev = [], set(), None
+
+    def emit(kind, text, ts=None):
+        nonlocal prev
+        if kind == "user":
+            out.extend(["", f"## User ({ts})", "", text])
+        else:
+            if prev != "assistant":
+                out.extend(["", "## Assistant", ""])
+            out.append(text)
+        prev = kind
+
+    for e in es:
+        if e.get("subtype") == "compact_boundary":
+            emit("user", f"[compact boundary] {json.dumps(e.get('compactMetadata', {}))}", e["timestamp"])
+        elif e["type"] == "assistant":
+            mid = e["message"]["id"]
+            if mid in seen:
+                continue
+            seen.add(mid)
+            for b in blocks[mid]:
+                if b["type"] == "text":
+                    emit("assistant", b["text"])
+                elif b["type"] == "tool_use":
+                    if b["name"] == "Bash":
+                        arg = trunc(b["input"].get("command", ""), BASH_MAX).replace("\n", " ⏎ ")
+                    else:
+                        arg = json.dumps({k: trunc(v, INPUT_MAX) if isinstance(v, str) else v
+                                          for k, v in b["input"].items()}, ensure_ascii=False, separators=(",", ":"))
+                    emit("assistant", f"→ Tool({b['name']}): {arg}")
+        else:
+            c = e["message"]["content"]
+            if isinstance(c, str):
+                origin = e.get("origin") or {}
+                if e.get("isMeta"):
+                    if origin.get("handback"):
+                        body = origin.get("body", "").split("The report follows:\n")[-1].replace("\n  ", "\n")
+                        emit("assistant", f"[subagent hand-back {origin.get('name', '')}] {trunc(body, HANDBACK_MAX)}")
+                elif c.startswith("<local-command"):
+                    continue
+                elif c.startswith("<task-notification"):
+                    emit("assistant", f"[task notification] {trunc(c, HANDBACK_MAX)}")
+                else:
+                    emit("user", c, e["timestamp"])
+            else:
+                for b in c:
+                    if b.get("type") == "tool_result":
+                        r = b.get("content")
+                        if not isinstance(r, str):
+                            r = "\n".join(x.get("text", "") for x in r or [] if x.get("type") == "text")
+                        emit("assistant", "← " + trunc(r, RESULT_MAX))
+    return "\n".join(out) + "\n"
+
+
+def hook():
+    if os.environ.get("SESSION_WRAP_CHILD"):  # the headless wrap's own SessionEnd
+        return
+    event = json.load(sys.stdin)
+    sid, transcript, cwd = event.get("session_id"), event.get("transcript_path"), event.get("cwd") or str(Path.home())
+    if not sid or not transcript or not Path(transcript).is_file():
+        return
+
+    mark = LOGDIR / f"{sid}.wrapped"
+    since = mark.read_text().strip() if mark.exists() else ""
+    prompts = [e for e in load(transcript) if is_real_prompt(e) and e["timestamp"] > since]
+    if len(prompts) < (1 if since else MIN_PROMPTS):
+        return
+    if "<command-name>/session-wrap</command-name>" in prompts[-1]["message"]["content"]:
+        return
+
+    LOGDIR.mkdir(parents=True, exist_ok=True)
+    # SessionEnd allows ~1.5 s: detach into a new session so the child outlives Claude Code's teardown.
+    with open(LOGDIR / f"{sid}.log", "a") as log:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--child", sid, transcript, cwd, prompts[-1]["timestamp"], since],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+
+def wait_until_settled(path):
+    time.sleep(5)  # the transcript is written asynchronously
+    for _ in range(60):
+        m = path.stat().st_mtime
+        time.sleep(2)
+        if path.stat().st_mtime == m:
+            return
+
+
+def acquire_lock():
+    # Serialize wraps: concurrent runs would race on the same journal/continuation files.
+    lock = LOGDIR / ".lock"
+    for _ in range(900):
+        try:
+            lock.mkdir()
+            return lock
+        except FileExistsError:
+            time.sleep(2)
+    sys.exit("timed out waiting for wrap lock")
+
+
+def child(sid, transcript, cwd, last_ts, since):
+    print(f"== {time.strftime('%F %T')} wrap {sid} (cwd: {cwd}, model: {MODEL}, since: {since or 'start'})", flush=True)
+    wait_until_settled(Path(transcript))
+    lock = acquire_lock()
+    try:
+        condensed = LOGDIR / f"{sid}.condensed.md"
+        condensed.write_text(condense(load(transcript)))
+        print(f"condensed: {condensed.stat().st_size} bytes", flush=True)
+
+        allow = ["Read", "Edit", "Write", "Glob", "Grep", "Skill", "Agent", "Bash(cd *)", "Bash(ls *)",
+                 "Bash(rg *)", "Bash(fd *)", "Bash(jq *)", "Bash(python3 _scripts/gen-manifest.py)"]
+        allow += [r for g in READ_ONLY_GIT for r in (f"Bash(git {g}*)", f"Bash(git -C * {g}*)")]
+        allow += [f"Bash(gh {g}*)" for g in READ_ONLY_GH]
+
+        args = f"--auto --transcript {condensed} --pkm {PKM}" + (f" --since {since}" if since else "")
+        proc = subprocess.run(
+            ["claude", "-p", f"/session-wrap {args}", "--model", MODEL, "--output-format", "json",
+             "--max-budget-usd", MAX_USD, "--permission-mode", "acceptEdits", "--permission-prompts", "none",
+             "--add-dir", PKM, "--add-dir", str(LOGDIR), "--allowedTools", ",".join(allow)],
+            cwd=cwd if Path(cwd).is_dir() else Path.home(), stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, env={**os.environ, "SESSION_WRAP_CHILD": "1"})
+        (LOGDIR / f"{sid}.result.json").write_text(proc.stdout)
+        try:
+            result = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            print(proc.stderr, flush=True)
+            result = {"is_error": True}
+        if not result.get("is_error"):
+            print(f"cost: ${result.get('total_cost_usd')}  turns: {result.get('num_turns')}  "
+                  f"denials: {len(result.get('permission_denials', []))}\n{result.get('result')}")
+            (LOGDIR / f"{sid}.wrapped").write_text(last_ts)
+        print(f"== {time.strftime('%F %T')} exit {proc.returncode}")
+    finally:
+        lock.rmdir()
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case []:
+            hook()
+        case ["--child", sid, transcript, cwd, last_ts, since]:
+            child(sid, transcript, cwd, last_ts, since)
+        case ["condense", transcript]:
+            sys.stdout.write(condense(load(transcript)))
+        case ["condense", transcript, "--until", until]:
+            sys.stdout.write(condense(load(transcript), until))
+        case _:
+            sys.exit(__doc__)
