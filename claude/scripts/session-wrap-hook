@@ -5,6 +5,7 @@ Runs a fresh Sonnet session on a condensed transcript instead of `--resume`: a f
 `-p` session misses the live session's prompt cache anyway, so the context size drives cost.
 
     session-wrap-hook end       SessionEnd: wrap new work now
+    session-wrap-hook compact   PreCompact: wrap the pre-compaction transcript before it's summarized
     session-wrap-hook stop      Stop: ensure an idle watchdog runs for the session
     session-wrap-hook prompt    UserPromptSubmit: block once when the cache is cold and the context large
     session-wrap-hook start     SessionStart: offer /session-begin after a recent auto-wrap in this cwd
@@ -16,7 +17,7 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 PKM = os.environ.get("SESSION_WRAP_PKM", "/opt/UnitySrc/repos/rybalt-wiki")
@@ -122,11 +123,11 @@ def condense(entries, until=None):
     return "\n".join(out) + "\n"
 
 
-def pending(sid, transcript):
-    """(since, last prompt timestamp) if the session has unwrapped work, else None."""
+def pending(sid, transcript, until=None):
+    """(since, last prompt timestamp) if the session has unwrapped work before `until`, else None."""
     mark = LOGDIR / f"{sid}.wrapped"
     since = mark.read_text().strip() if mark.exists() else ""
-    prompts = [e for e in load(transcript) if is_real_prompt(e) and e["timestamp"] > since]
+    prompts = [e for e in load(transcript) if is_real_prompt(e) and since < e["timestamp"] < (until or "~")]
     if len(prompts) < (1 if since else MIN_PROMPTS):
         return None
     if "<command-name>/session-wrap</command-name>" in prompts[-1]["message"]["content"]:
@@ -142,11 +143,11 @@ def read_event():
     return sid, transcript, e.get("cwd") or str(Path.home())
 
 
-def spawn(mode, sid, transcript, cwd):
+def spawn(mode, sid, transcript, cwd, *extra):
     LOGDIR.mkdir(parents=True, exist_ok=True)
     # Hooks get ~1.5 s: detach into a new session so the child outlives the hook and Claude Code.
     with open(LOGDIR / f"{sid}.log", "a") as log:
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), mode, sid, transcript, cwd],
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), mode, sid, transcript, cwd, *extra],
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
 
 
@@ -155,6 +156,15 @@ def on_end():
     if pending(sid, transcript):
         write_meta(sid, cwd=cwd, status="queued", trigger="session-end", updated=time.time(), offered=False)
         spawn("--wrap", sid, transcript, cwd)
+
+
+def on_compact():
+    sid, transcript, cwd = read_event()
+    # Compaction appends a boundary the condenser would start from; cut the wrap off before it.
+    until = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    if pending(sid, transcript, until):
+        write_meta(sid, cwd=cwd, status="queued", trigger="pre-compact", updated=time.time(), offered=False)
+        spawn("--wrap", sid, transcript, cwd, "pre-compact", until)
 
 
 def on_stop():
@@ -274,13 +284,13 @@ def acquire_lock():
     sys.exit("timed out waiting for wrap lock")
 
 
-def wrap(sid, transcript, cwd, trigger="session-end"):
+def wrap(sid, transcript, cwd, trigger="session-end", until=None):
     """Run the headless wrap; True iff it succeeded."""
     wait_until_settled(Path(transcript))
     lock = acquire_lock()
     try:
         # Re-check under the lock: a concurrent end/idle wrap may have just covered this work.
-        p = pending(sid, transcript)
+        p = pending(sid, transcript, until)
         if not p:
             if read_meta(sid).get("status") == "queued":
                 write_meta(sid, status="skipped", updated=time.time())
@@ -290,7 +300,7 @@ def wrap(sid, transcript, cwd, trigger="session-end"):
         print(f"== {time.strftime('%F %T')} {trigger} wrap {sid} (cwd: {cwd}, model: {MODEL}, "
               f"since: {since or 'start'})", flush=True)
         condensed = LOGDIR / f"{sid}.condensed.md"
-        condensed.write_text(condense(load(transcript)))
+        condensed.write_text(condense(load(transcript), until))
         print(f"condensed: {condensed.stat().st_size} bytes", flush=True)
 
         allow = ["Read", "Edit", "Write", "Glob", "Grep", "Skill", "Agent", "Bash(cd *)", "Bash(ls *)",
@@ -338,8 +348,10 @@ if __name__ == "__main__":
             on_prompt()
         case ["start"]:
             on_start()
-        case ["--wrap", sid, transcript, cwd]:
-            wrap(sid, transcript, cwd)
+        case ["compact"]:
+            on_compact()
+        case ["--wrap", sid, transcript, cwd, *rest]:
+            wrap(sid, transcript, cwd, *rest)
         case ["--watch", sid, transcript, cwd]:
             watch(sid, transcript, cwd)
         case ["condense", transcript]:
