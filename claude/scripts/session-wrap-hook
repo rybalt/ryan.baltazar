@@ -6,7 +6,8 @@ Runs a fresh Sonnet session on a condensed transcript instead of `--resume`: a f
 
     session-wrap-hook end       SessionEnd: wrap new work now
     session-wrap-hook stop      Stop: ensure an idle watchdog runs for the session
-    session-wrap-hook prompt    UserPromptSubmit: block once after an idle wrap
+    session-wrap-hook prompt    UserPromptSubmit: block once when the cache is cold and the context large
+    session-wrap-hook start     SessionStart: offer /session-begin after a recent auto-wrap in this cwd
     session-wrap-hook condense TRANSCRIPT [--until TS]   print the condensed transcript
 """
 import fcntl
@@ -15,6 +16,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 PKM = os.environ.get("SESSION_WRAP_PKM", "/opt/UnitySrc/repos/rybalt-wiki")
@@ -22,7 +24,12 @@ MODEL = os.environ.get("SESSION_WRAP_MODEL", "sonnet")
 MAX_USD = os.environ.get("SESSION_WRAP_MAX_USD", "10")
 MIN_PROMPTS = int(os.environ.get("SESSION_WRAP_MIN_PROMPTS", "2"))
 IDLE_SEC = int(60 * float(os.environ.get("SESSION_WRAP_IDLE_MIN", "60")))  # the prompt-cache TTL
+COLD_MIN_TOKENS = int(os.environ.get("SESSION_WRAP_COLD_MIN_TOKENS", "100000"))
+OFFER_SEC = 3600 * float(os.environ.get("SESSION_WRAP_OFFER_HOURS", "24"))
 LOGDIR = Path.home() / ".claude" / "wrap-logs"
+
+# Base input $/MTok; a 1 h cache write costs 2x. Longest prefix wins.
+INPUT_USD = {"claude-fable": 10, "claude-opus-5-5": 4, "claude-opus": 5, "claude-sonnet": 2, "claude-haiku-5": 0.1}
 
 RESULT_MAX, HANDBACK_MAX, INPUT_MAX, BASH_MAX = 400, 1500, 300, 600
 
@@ -146,6 +153,7 @@ def spawn(mode, sid, transcript, cwd):
 def on_end():
     sid, transcript, cwd = read_event()
     if pending(sid, transcript):
+        write_meta(sid, cwd=cwd, status="queued", trigger="session-end", updated=time.time(), offered=False)
         spawn("--wrap", sid, transcript, cwd)
 
 
@@ -160,16 +168,75 @@ def on_stop():
     spawn("--watch", sid, transcript, cwd)
 
 
+def read_meta(sid):
+    try:
+        return json.loads((LOGDIR / f"{sid}.meta.json").read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def write_meta(sid, **fields):
+    LOGDIR.mkdir(parents=True, exist_ok=True)
+    (LOGDIR / f"{sid}.meta.json").write_text(json.dumps({**read_meta(sid), **fields}))
+
+
+def ago(seconds):
+    return f"{seconds / 3600:.1f} h" if seconds >= 3600 else f"{seconds // 60:.0f} min"
+
+
 def on_prompt():
-    sid, _, _ = read_event()
-    marker = LOGDIR / f"{sid}.idle-wrapped"
-    if not marker.exists():
+    sid, transcript, _ = read_event()
+    turns = [e for e in load(transcript) if e.get("type") == "assistant" and not e.get("isSidechain")]
+    if not turns:
         return
-    when = marker.read_text().strip()
-    marker.unlink()  # block once; resubmitting continues the session
+    last = turns[-1]
+    ack = LOGDIR / f"{sid}.cold-ack"
+    if ack.exists() and ack.read_text() == last["timestamp"]:
+        return  # already blocked once for this gap
+    cold = time.time() - datetime.fromisoformat(last["timestamp"]).timestamp()
+    u = last["message"].get("usage", {})
+    tokens = u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
+    if cold < IDLE_SEC or tokens < COLD_MIN_TOKENS:
+        return
+    LOGDIR.mkdir(parents=True, exist_ok=True)
+    ack.write_text(last["timestamp"])
+
+    model = last["message"].get("model", "")
+    price = next((v for k, v in sorted(INPUT_USD.items(), key=lambda kv: -len(kv[0])) if model.startswith(k)), None)
+    cost = f" (~${tokens * 2 * price / 1e6:.2f} on {model})" if price else ""
+    meta = read_meta(sid)
+    if pending(sid, transcript):
+        nxt = (f"/clear auto-wraps the unwrapped work (a few minutes; log: {LOGDIR}/{sid}.log); "
+               "run /session-begin once it lands.")
+    else:
+        nxt = f"Run /clear then /session-begin; the continuation is {meta.get('continuation', 'in the journal')}."
     print(json.dumps({"decision": "block", "reason":
-        f"Session auto-wrapped at {when} after {IDLE_SEC // 60} min idle; its prompt cache has expired. "
-        "Run /clear then /session-begin to resume from the continuation, or resubmit to continue here."}))
+        f"Prompt cache expired {ago(cold)} ago; continuing re-caches ~{tokens // 1000}k tokens{cost}. "
+        f"{nxt} Resubmit to continue here anyway."}))
+
+
+def on_start():
+    e = json.load(sys.stdin)
+    if e.get("source") not in ("startup", "clear"):
+        return
+    cwd, now = e.get("cwd"), time.time()
+    metas = [(f.name.removesuffix(".meta.json"), m) for f in LOGDIR.glob("*.meta.json")
+             if (m := json.loads(f.read_text())).get("cwd") == cwd and not m.get("offered")
+             and now - m.get("updated", 0) < OFFER_SEC and m.get("status") != "skipped"]
+    if not metas:
+        return
+    sid, m = max(metas, key=lambda x: x[1].get("updated", 0))
+    write_meta(sid, offered=True)
+    if m.get("status") == "done":
+        state = f"was auto-wrapped ({m.get('trigger')}); continuation: {m.get('continuation')}"
+    elif m.get("status") == "failed":
+        state = f"failed to auto-wrap; log: {LOGDIR}/{sid}.log. Suggest running /session-wrap on it via /resume"
+    else:
+        state = (f"is being auto-wrapped right now ({m.get('status')}); log: {LOGDIR}/{sid}.log. "
+                 "Tell the user to wait for it before running /session-begin")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext":
+        f"The previous Claude Code session in this directory {state}. In your first reply, "
+        "tell the user this in one line and offer to run /session-begin."}}))
 
 
 def watch(sid, transcript, cwd):
@@ -183,8 +250,7 @@ def watch(sid, transcript, cwd):
             if idle >= IDLE_SEC:
                 break
             time.sleep(IDLE_SEC - idle + 1)
-    if wrap(sid, transcript, cwd, trigger="idle"):
-        (LOGDIR / f"{sid}.idle-wrapped").write_text(time.strftime("%H:%M"))
+    wrap(sid, transcript, cwd, trigger="idle")
 
 
 def wait_until_settled(path):
@@ -216,8 +282,11 @@ def wrap(sid, transcript, cwd, trigger="session-end"):
         # Re-check under the lock: a concurrent end/idle wrap may have just covered this work.
         p = pending(sid, transcript)
         if not p:
+            if read_meta(sid).get("status") == "queued":
+                write_meta(sid, status="skipped", updated=time.time())
             return False
         since, last_ts = p
+        write_meta(sid, cwd=cwd, status="running", trigger=trigger, updated=time.time(), offered=False)
         print(f"== {time.strftime('%F %T')} {trigger} wrap {sid} (cwd: {cwd}, model: {MODEL}, "
               f"since: {since or 'start'})", flush=True)
         condensed = LOGDIR / f"{sid}.condensed.md"
@@ -247,6 +316,10 @@ def wrap(sid, transcript, cwd, trigger="session-end"):
             print(f"cost: ${result.get('total_cost_usd')}  turns: {result.get('num_turns')}  "
                   f"denials: {len(result.get('permission_denials', []))}\n{result.get('result')}")
             (LOGDIR / f"{sid}.wrapped").write_text(last_ts)
+            conts = sorted(Path(PKM, "journal", "_continuations").glob("*.md"), key=lambda f: f.stat().st_mtime)
+            write_meta(sid, status="done", continuation=str(conts[-1]) if conts else None, updated=time.time())
+        else:
+            write_meta(sid, status="failed", updated=time.time())
         print(f"== {time.strftime('%F %T')} exit {proc.returncode}", flush=True)
         return ok
     finally:
@@ -263,6 +336,8 @@ if __name__ == "__main__":
             on_stop()
         case ["prompt"]:
             on_prompt()
+        case ["start"]:
+            on_start()
         case ["--wrap", sid, transcript, cwd]:
             wrap(sid, transcript, cwd)
         case ["--watch", sid, transcript, cwd]:
