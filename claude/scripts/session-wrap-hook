@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""SessionEnd hook: wrap the ending session headless via `/session-wrap --auto`.
+"""Auto-wrap Claude Code sessions headless via `/session-wrap --auto`.
 
 Runs a fresh Sonnet session on a condensed transcript instead of `--resume`: a forked
 `-p` session misses the live session's prompt cache anyway, so the context size drives cost.
 
-    session-wrap-hook                               hook mode; reads SessionEnd JSON on stdin
+    session-wrap-hook end       SessionEnd: wrap new work now
+    session-wrap-hook stop      Stop: ensure an idle watchdog runs for the session
+    session-wrap-hook prompt    UserPromptSubmit: block once after an idle wrap
     session-wrap-hook condense TRANSCRIPT [--until TS]   print the condensed transcript
 """
+import fcntl
 import json
 import os
 import subprocess
@@ -18,6 +21,7 @@ PKM = os.environ.get("SESSION_WRAP_PKM", "/opt/UnitySrc/repos/rybalt-wiki")
 MODEL = os.environ.get("SESSION_WRAP_MODEL", "sonnet")
 MAX_USD = os.environ.get("SESSION_WRAP_MAX_USD", "10")
 MIN_PROMPTS = int(os.environ.get("SESSION_WRAP_MIN_PROMPTS", "2"))
+IDLE_SEC = int(60 * float(os.environ.get("SESSION_WRAP_IDLE_MIN", "60")))  # the prompt-cache TTL
 LOGDIR = Path.home() / ".claude" / "wrap-logs"
 
 RESULT_MAX, HANDBACK_MAX, INPUT_MAX, BASH_MAX = 400, 1500, 300, 600
@@ -111,27 +115,76 @@ def condense(entries, until=None):
     return "\n".join(out) + "\n"
 
 
-def hook():
-    if os.environ.get("SESSION_WRAP_CHILD"):  # the headless wrap's own SessionEnd
-        return
-    event = json.load(sys.stdin)
-    sid, transcript, cwd = event.get("session_id"), event.get("transcript_path"), event.get("cwd") or str(Path.home())
-    if not sid or not transcript or not Path(transcript).is_file():
-        return
-
+def pending(sid, transcript):
+    """(since, last prompt timestamp) if the session has unwrapped work, else None."""
     mark = LOGDIR / f"{sid}.wrapped"
     since = mark.read_text().strip() if mark.exists() else ""
     prompts = [e for e in load(transcript) if is_real_prompt(e) and e["timestamp"] > since]
     if len(prompts) < (1 if since else MIN_PROMPTS):
-        return
+        return None
     if "<command-name>/session-wrap</command-name>" in prompts[-1]["message"]["content"]:
-        return
+        return None
+    return since, prompts[-1]["timestamp"]
 
+
+def read_event():
+    e = json.load(sys.stdin)
+    sid, transcript = e.get("session_id"), e.get("transcript_path")
+    if not sid or not transcript or not Path(transcript).is_file():
+        sys.exit(0)
+    return sid, transcript, e.get("cwd") or str(Path.home())
+
+
+def spawn(mode, sid, transcript, cwd):
     LOGDIR.mkdir(parents=True, exist_ok=True)
-    # SessionEnd allows ~1.5 s: detach into a new session so the child outlives Claude Code's teardown.
+    # Hooks get ~1.5 s: detach into a new session so the child outlives the hook and Claude Code.
     with open(LOGDIR / f"{sid}.log", "a") as log:
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), "--child", sid, transcript, cwd, prompts[-1]["timestamp"], since],
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), mode, sid, transcript, cwd],
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+
+def on_end():
+    sid, transcript, cwd = read_event()
+    if pending(sid, transcript):
+        spawn("--wrap", sid, transcript, cwd)
+
+
+def on_stop():
+    sid, transcript, cwd = read_event()
+    LOGDIR.mkdir(parents=True, exist_ok=True)
+    with open(LOGDIR / f"{sid}.watchdog.lock", "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return  # a live watchdog re-reads the transcript mtime, so this turn is already covered
+    spawn("--watch", sid, transcript, cwd)
+
+
+def on_prompt():
+    sid, _, _ = read_event()
+    marker = LOGDIR / f"{sid}.idle-wrapped"
+    if not marker.exists():
+        return
+    when = marker.read_text().strip()
+    marker.unlink()  # block once; resubmitting continues the session
+    print(json.dumps({"decision": "block", "reason":
+        f"Session auto-wrapped at {when} after {IDLE_SEC // 60} min idle; its prompt cache has expired. "
+        "Run /clear then /session-begin to resume from the continuation, or resubmit to continue here."}))
+
+
+def watch(sid, transcript, cwd):
+    with open(LOGDIR / f"{sid}.watchdog.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        while True:
+            try:
+                idle = time.time() - Path(transcript).stat().st_mtime
+            except FileNotFoundError:
+                return
+            if idle >= IDLE_SEC:
+                break
+            time.sleep(IDLE_SEC - idle + 1)
+    if wrap(sid, transcript, cwd, trigger="idle"):
+        (LOGDIR / f"{sid}.idle-wrapped").write_text(time.strftime("%H:%M"))
 
 
 def wait_until_settled(path):
@@ -155,11 +208,18 @@ def acquire_lock():
     sys.exit("timed out waiting for wrap lock")
 
 
-def child(sid, transcript, cwd, last_ts, since):
-    print(f"== {time.strftime('%F %T')} wrap {sid} (cwd: {cwd}, model: {MODEL}, since: {since or 'start'})", flush=True)
+def wrap(sid, transcript, cwd, trigger="session-end"):
+    """Run the headless wrap; True iff it succeeded."""
     wait_until_settled(Path(transcript))
     lock = acquire_lock()
     try:
+        # Re-check under the lock: a concurrent end/idle wrap may have just covered this work.
+        p = pending(sid, transcript)
+        if not p:
+            return False
+        since, last_ts = p
+        print(f"== {time.strftime('%F %T')} {trigger} wrap {sid} (cwd: {cwd}, model: {MODEL}, "
+              f"since: {since or 'start'})", flush=True)
         condensed = LOGDIR / f"{sid}.condensed.md"
         condensed.write_text(condense(load(transcript)))
         print(f"condensed: {condensed.stat().st_size} bytes", flush=True)
@@ -169,7 +229,7 @@ def child(sid, transcript, cwd, last_ts, since):
         allow += [r for g in READ_ONLY_GIT for r in (f"Bash(git {g}*)", f"Bash(git -C * {g}*)")]
         allow += [f"Bash(gh {g}*)" for g in READ_ONLY_GH]
 
-        args = f"--auto --transcript {condensed} --pkm {PKM}" + (f" --since {since}" if since else "")
+        args = f"--auto --trigger {trigger} --transcript {condensed} --pkm {PKM}" + (f" --since {since}" if since else "")
         proc = subprocess.run(
             ["claude", "-p", f"/session-wrap {args}", "--model", MODEL, "--output-format", "json",
              "--max-budget-usd", MAX_USD, "--permission-mode", "acceptEdits", "--permission-prompts", "none",
@@ -182,21 +242,31 @@ def child(sid, transcript, cwd, last_ts, since):
         except json.JSONDecodeError:
             print(proc.stderr, flush=True)
             result = {"is_error": True}
-        if not result.get("is_error"):
+        ok = not result.get("is_error")
+        if ok:
             print(f"cost: ${result.get('total_cost_usd')}  turns: {result.get('num_turns')}  "
                   f"denials: {len(result.get('permission_denials', []))}\n{result.get('result')}")
             (LOGDIR / f"{sid}.wrapped").write_text(last_ts)
-        print(f"== {time.strftime('%F %T')} exit {proc.returncode}")
+        print(f"== {time.strftime('%F %T')} exit {proc.returncode}", flush=True)
+        return ok
     finally:
         lock.rmdir()
 
 
 if __name__ == "__main__":
+    if os.environ.get("SESSION_WRAP_CHILD"):  # the headless wrap's own hooks
+        sys.exit(0)
     match sys.argv[1:]:
-        case []:
-            hook()
-        case ["--child", sid, transcript, cwd, last_ts, since]:
-            child(sid, transcript, cwd, last_ts, since)
+        case [] | ["end"]:
+            on_end()
+        case ["stop"]:
+            on_stop()
+        case ["prompt"]:
+            on_prompt()
+        case ["--wrap", sid, transcript, cwd]:
+            wrap(sid, transcript, cwd)
+        case ["--watch", sid, transcript, cwd]:
+            watch(sid, transcript, cwd)
         case ["condense", transcript]:
             sys.stdout.write(condense(load(transcript)))
         case ["condense", transcript, "--until", until]:
