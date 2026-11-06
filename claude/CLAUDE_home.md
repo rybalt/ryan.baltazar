@@ -192,7 +192,8 @@ horizon 1 (below) reduces it to the per-diff gate.
 
 **Kickoff.** Run `diffstack init` once at the base — it sets `refs/diffstack/accepted/<branch>` to the
 current tip. The provisional range is `accepted..HEAD`. The `refs/diffstack/*` namespace never pushes and
-never shows on GitHub.
+never shows on GitHub. The `diffstack` workflow runs `init` itself iff the ref is missing and the branch has no
+commits beyond its base; otherwise it stops so you review those commits first.
 
 **Publish.** After a diff passes compile + tests (Dev Loop steps 2–3) **and** the verdict is `LGTM`, the
 orchestrator commits it provisionally (one commit per diff) and continues to the next — it does NOT stop
@@ -203,7 +204,8 @@ for per-diff sign-off. `diff-coder` never commits. The whole provisional range i
 1. **Verdict gate** — the diff-review verdict ≠ `LGTM`. Leave the tripping diff *uncommitted* in the
    working tree so the user sees it live.
 2. **Escalation gate** — diff-coder returns `Status ∈ {DONE_WITH_CONCERNS, BLOCKED, NEEDS_CONTEXT}`.
-3. **Premise-failure gate** — a Validate-Premises check contradicts an assumption the plan relied on.
+3. **Premise-failure gate** — a Validate-Premises check contradicts an assumption the plan relied on, or
+   diff-coder reports any `Premise violations`.
 4. **Checkpoint gate** — the plan marks the diff `checkpoint` (e.g. after an architectural / public-API diff).
 5. **Horizon gate** — the provisional count (`diffstack count`) reaches the horizon (default 3).
 
@@ -230,7 +232,8 @@ reversible via the accepted ref. (Follow-up: update the `feedback_workflow_guard
 
 ### Sign-off Checklists in Plan Files
 
-Each diff in a plan file includes a `### Sign-off` section with a markdown checklist mirroring the acceptance criteria.
+Each diff in a plan file includes a `#### Sign-off` section with a markdown checklist mirroring the acceptance criteria.
+(`####`, not `###`: `gen-task-brief` ends a diff's slice at the next `###` heading.)
 Check items (`[x]`) as you verify them. The **last item** in every sign-off checklist is always:
 
 ```
@@ -240,6 +243,22 @@ Check items (`[x]`) as you verify them. The **last item** in every sign-off chec
 Under the run-ahead model the acceptance items are checked by the agent as it verifies them, but the final
 `User sign-off` item is checked in a **batch** — when the range covering that diff is accepted (`diffstack
 accept`), tick every `User sign-off` box the acceptance covers. At horizon 1 it is checked per diff.
+
+### Test Scope in Plan Files
+
+Alongside the `**Test plan** —` prose, each diff declares the automated runs that gate it in a `**Tests** —` line.
+The plan author fills it in; plan approval signs it off; nothing chooses test scope at run time.
+
+```markdown
+**Tests** — `EditMode: HandTrackingFeatureTests` · `PlayMode mock-runtime: Unity.XR.OpenXR.Tests` · `manual`
+```
+
+- Each entry is `<platform>[ mock-runtime]: <filter or assembly>`; an empty filter (`EditMode:`) runs the full suite.
+  `mock-runtime` means the run needs a display subsystem (no `-batchmode`).
+- `manual` marks diffs whose test plan includes steps only a human can run. The diff gates like a `checkpoint`.
+- Place the line inside the `### Diff N` section, before `#### Sign-off`, so `gen-task-brief` carries it into the
+  brief and diff-reviewer checks the scope during spec compliance.
+- No `**Tests**` line ⇒ full EditMode suite of the touched package, logged as a default.
 
 ### Iterating within the stack
 

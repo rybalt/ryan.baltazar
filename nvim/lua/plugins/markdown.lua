@@ -26,6 +26,12 @@ return {
       heading = {
         enabled = false, -- show raw #, ##, ### markers; treesitter handles styling
       },
+      -- Show raw <!-- comments --> and link syntax. The [text](url) collapse
+      -- itself is treesitter conceal, undone in config/autocmds.lua.
+      html = {
+        comment = { conceal = false },
+      },
+      link = { enabled = false },
       code = {
         sign = false,
         width = "block",    -- highlight extends only to longest code line

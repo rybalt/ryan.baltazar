@@ -154,10 +154,13 @@ decisions**, **Self-review**, and **Concerns** to as many lines as the diff genu
 ```
 Status: DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT
 Files changed:
-- `path/to/File.cs` — created | modified: <one-liner>
+- `path/to/File.cs` — created | modified | deleted: <one-liner>
 Key decisions: <anything you decided beyond what the brief literally specified; "none" if nothing>
 Self-review: <anything you'd flag from re-reading your own diff; "none" if clean>
 Concerns: <doubts about correctness or approach; "none">
+Observations: <issues you noticed outside the diff's scope and left alone; "none">
+Missing: <BLOCKED / NEEDS_CONTEXT only: the blocker, or the fact or decision that would unblock you; "none">
+Premise violations: <one per line: "assumes <X>; code shows <Y> (`file:line`)"; "none">
 ```
 
 (No compilation, test, or commit records — you do none of those.)
@@ -165,9 +168,19 @@ Concerns: <doubts about correctness or approach; "none">
 - **DONE** — implemented exactly as briefed, no doubts.
 - **DONE_WITH_CONCERNS** — implemented, but you have doubts about correctness or
   approach. Put the specifics under Concerns.
-- **BLOCKED** — you cannot complete the diff. Put the blocker specifics in the
-  status block so the orchestrator acts directly.
+- **BLOCKED** — you cannot complete the diff. Put the blocker specifics under
+  Missing so the orchestrator acts directly.
 - **NEEDS_CONTEXT** — the brief or inputs lack something you need. Name what's
-  missing in the status block. Do NOT write a partial implementation.
+  missing under Missing. Do NOT write a partial implementation.
+
+**Premise violations** are independent of Status: list every assumption the brief
+or plan states that the code contradicts — a type with a different shape, a call
+path that doesn't exist, a count that differs — even when you worked around it and
+report `DONE`. The orchestrator stops the stack on any entry, because later diffs
+may rest on the same assumption.
+
+**Observations** are issues outside the diff's scope — a bug in adjacent code, a
+stale comment, a convention drift — that you noticed and did not touch. They don't
+stop the stack; the orchestrator carries them to the next review.
 
 Do not include next-step recommendations — the orchestrator drives the loop.

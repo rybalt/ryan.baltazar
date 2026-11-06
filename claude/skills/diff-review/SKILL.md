@@ -154,7 +154,7 @@ The verdict **must** be consistent with the findings.
 1. **Verdict reflects the most severe finding.** Any ⚠️ finding rules out `LGTM`. Use `NEEDS_HUMAN_REVIEW` or `NEEDS_CHANGES` instead. Only emit `LGTM` when all findings are ✅ or 💡 and you are confident the change is correct and complete.
 2. **When uncertain, escalate to `NEEDS_HUMAN_REVIEW`.** If you are unsure whether a concern is valid or whether you have enough context, escalate. A false LGTM is far worse than an unnecessary escalation.
 3. **Separate code correctness from approach completeness.** A change can be correct code that is an incomplete approach (treats symptom not root cause, silently masks an error that should be diagnosed, fixes one instance but not others). The verdict must reflect the gap — don't let "the code itself looks fine" collapse to LGTM.
-4. **Classify each ⚠️ and ❌ as merge-blocking or advisory.** For each, ask: "Would I be comfortable if this merged as-is?" If any answer is "no," verdict is `NEEDS_CHANGES`. If any is "I'm not sure," verdict is `NEEDS_HUMAN_REVIEW`.
+4. **Classify each ⚠️ and ❌ as merge-blocking or advisory.** For each, ask: "Would I be comfortable if this merged as-is?" If any answer is "no," verdict is `NEEDS_CHANGES`. If any is "I'm not sure," verdict is `NEEDS_HUMAN_REVIEW`. Record the answer as the finding's merge tag (see `## Finding tags`).
 5. **Devil's advocate check.** Re-read your ⚠️ findings. For each, ask: does this represent an unresolved concern about approach, scope, or risk of masking deeper issues? If so, the verdict must reflect that tension. Do not default to optimism because the diff is small.
 
 ## Severity tiers
@@ -163,6 +163,15 @@ The verdict **must** be consistent with the findings.
 - ⚠️ **warning** — Should fix. Performance issues, missing validation, inconsistency with established conventions.
 - 💡 **suggestion** — Consider changing. Style improvements, minor readability wins, optional optimizations.
 - ✅ **confirmation** — Used in output to call out important aspects you verified are correct (e.g., "verified no callers depend on the removed behavior").
+
+## Finding tags
+
+Every ❌/⚠️/💡 finding carries two tags, written `[<merge> · <kind>]`:
+
+- **merge** — `blocking` | `advisory` | `unsure`, from verdict rule 4. 💡 findings are always `advisory`.
+- **kind** — `mechanical` iff the fix is fully specified and local: rename, comment, XML doc, magic-value annotation, formatting. Otherwise `judgment`: logic change, test rewrite, approach or architectural concern, or any fix with more than one reasonable shape.
+
+The stacked-diff workflow gates on these tags; mis-tagging a `judgment` fix as `mechanical` lets it apply without user review, so tag `judgment` when in doubt.
 
 ## Output formats
 
@@ -181,9 +190,9 @@ The verdict **must** be consistent with the findings.
 **Report:** `/path/to/diff-review-<scope>-<date>.md`
 
 **Top findings:**
-- ❌ <one-line description> — `path/file.cs:42`
-- ⚠️ <one-line description> — `path/file.cs:73`
-- 💡 <one-line description> — `path/file.cs:200`
+- ❌ [blocking · judgment] <one-line description> — `path/file.cs:42`
+- ⚠️ [advisory · mechanical] <one-line description> — `path/file.cs:73`
+- 💡 [advisory · mechanical] <one-line description> — `path/file.cs:200`
 
 (See report file for Holistic Assessment and full detailed findings.)
 ```
@@ -209,15 +218,15 @@ The report file itself contains the full Holistic Assessment + Detailed Findings
 
 ### Detailed Findings
 
-#### ❌ <Category> — <brief description>
+#### ❌ <Category> — <brief description> `[<merge> · <kind>]`
 
 <file:line, evidence, what to change, reference to relevant convention>
 
-#### ⚠️ <Category> — <brief description>
+#### ⚠️ <Category> — <brief description> `[<merge> · <kind>]`
 
 ...
 
-#### 💡 <Category> — <brief description>
+#### 💡 <Category> — <brief description> `[advisory · <kind>]`
 
 ...
 
@@ -236,8 +245,8 @@ The report file itself contains the full Holistic Assessment + Detailed Findings
 ## diff-review: <verdict> (❌<n> ⚠️<n> 💡<n>)
 Report: `/path/to/diff-review-<scope>-<date>.md`
 
-❌ <one-line description> — `path/file.cs:42`
-⚠️ <one-line description> — `path/file.cs:73`
+❌ [blocking · judgment] <one-line description> — `path/file.cs:42`
+⚠️ [advisory · mechanical] <one-line description> — `path/file.cs:73`
 (top findings only — see report for full list)
 ```
 
@@ -248,10 +257,10 @@ Report: `/path/to/diff-review-<scope>-<date>.md`
 
 ## diff-review: <verdict> (❌<n> ⚠️<n> 💡<n>)
 
-❌ <one-line description> — `path/file.cs:42`
-❌ <one-line description> — `path/file.cs:108`
-⚠️ <one-line description> — `path/file.cs:73`
-💡 <one-line description> — `path/file.cs:200`
+❌ [blocking · judgment] <one-line description> — `path/file.cs:42`
+❌ [blocking · mechanical] <one-line description> — `path/file.cs:108`
+⚠️ [advisory · mechanical] <one-line description> — `path/file.cs:73`
+💡 [advisory · mechanical] <one-line description> — `path/file.cs:200`
 ```
 
 ## Per-language addenda
@@ -285,6 +294,7 @@ The skill flags violations of these principles. The project CLAUDE.md decides wh
   The findings body follows this rule, regardless of invocation mode (`--full` or `--compact`):
   - **Default: write to a file.** Inline, emit only the verdict block + the report path + the top 3-5 findings as one-liners (so the consumer/user has signal without opening the file).
   - **Exception — inline-only when genuinely short:** if the rendered findings body is ≤ ~30 lines (verdict + a handful of one-line findings, no detailed analysis), emit inline and skip the file. When in doubt, write the file.
+  - **Schema-bound invocation:** if you return through a StructuredOutput tool, its `findings` array lists **every** ❌/⚠️/💡 finding, never a top-N subset — the caller checks the frontmatter counts against it. The file-vs-inline rule above still governs the report file. The structured result goes to a workflow script, not a conversation, so the token-limit rationale below doesn't apply to it.
 
   **`--report <path>` override:** if `--report <path>` was passed, write the report there and skip path discovery below entirely.
 

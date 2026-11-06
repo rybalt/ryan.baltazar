@@ -52,6 +52,10 @@
     flg = log --graph --pretty=format:'%Cred%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --first-parent
 	rb-add = !dotnet run --project /opt/UnitySrc/repos/rybalt-unity/better-git-add --
 	dv = "!f() { nvim -c \"DiffviewOpen ${1:-HEAD}\" -c \"tabonly\"; }; f"
+	track = "!f() { git remote set-branches --add origin \"$1\" && git fetch origin \"$1\" && git switch \"$1\"; }; f"
+	kd = difftool -t Kaleidoscope
+	sl-all = branchless smartlog '((draft() | branches() | @) % main()) | branches() | @'
+	view = "!f() { cd \"${GIT_PREFIX:-.}\"; rev=${1:-HEAD}; [ \"$rev\" = . ] && rev=HEAD; [ $# -gt 0 ] && shift; n=$(git show \"$rev\" \"$@\" | awk '/^diff --git/{print NR-1; exit}'); n=${n:-0}; [ \"$n\" -gt 20 ] && n=20; git show \"$rev\" \"$@\" | delta --pager \"less -R --header=$n\"; }; f"
 
 [core]
 	ignorecase = true
@@ -98,3 +102,7 @@
 	repo = /opt/UnitySrc/repos/xr
 [init]
 	defaultBranch = main
+[difftool "Kaleidoscope"]
+	cmd = ksdiff --partial-changeset --relative-path \"$MERGED\" -- \"$LOCAL\" \"$REMOTE\"
+[branchless "smartlog"]
+	defaultRevset = stack()
