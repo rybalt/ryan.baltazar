@@ -25,6 +25,7 @@ MODEL = os.environ.get("SESSION_WRAP_MODEL", "sonnet")
 MAX_USD = os.environ.get("SESSION_WRAP_MAX_USD", "10")
 MIN_PROMPTS = int(os.environ.get("SESSION_WRAP_MIN_PROMPTS", "2"))
 IDLE_SEC = int(60 * float(os.environ.get("SESSION_WRAP_IDLE_MIN", "60")))  # the prompt-cache TTL
+IDLE_COMPACT_SEC = int(60 * float(os.environ.get("SESSION_WRAP_IDLE_COMPACT_MIN", "50")))
 COLD_MIN_TOKENS = int(os.environ.get("SESSION_WRAP_COLD_MIN_TOKENS", "100000"))
 OFFER_SEC = 3600 * float(os.environ.get("SESSION_WRAP_OFFER_HOURS", "24"))
 LOGDIR = Path.home() / ".claude" / "wrap-logs"
@@ -140,7 +141,7 @@ def read_event():
     sid, transcript = e.get("session_id"), e.get("transcript_path")
     if not sid or not transcript or not Path(transcript).is_file():
         sys.exit(0)
-    return sid, transcript, e.get("cwd") or str(Path.home())
+    return sid, transcript, e.get("cwd") or str(Path.home()), e
 
 
 def spawn(mode, sid, transcript, cwd, *extra):
@@ -152,23 +153,40 @@ def spawn(mode, sid, transcript, cwd, *extra):
 
 
 def on_end():
-    sid, transcript, cwd = read_event()
+    sid, transcript, cwd, _ = read_event()
     if pending(sid, transcript):
         write_meta(sid, cwd=cwd, status="queued", trigger="session-end", updated=time.time(), offered=False)
         spawn("--wrap", sid, transcript, cwd)
 
 
 def on_compact():
-    sid, transcript, cwd = read_event()
+    sid, transcript, cwd, event = read_event()
+    # Idle compaction reports trigger "auto" like window-limit compaction; only transcript age tells them apart.
+    idle = (event.get("trigger") != "manual"
+            and time.time() - Path(transcript).stat().st_mtime >= IDLE_COMPACT_SEC)
     # Compaction appends a boundary the condenser would start from; cut the wrap off before it.
     until = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    continuation = None
     if pending(sid, transcript, until):
         write_meta(sid, cwd=cwd, status="queued", trigger="pre-compact", updated=time.time(), offered=False)
         spawn("--wrap", sid, transcript, cwd, "pre-compact", until)
+    else:
+        continuation = read_meta(sid).get("continuation")
+    if not idle:
+        return
+    lines = ["the session goal", "the current step and its state", "the git branch(es) in play"]
+    if continuation:
+        lines.append(f"`Continuation: {continuation}`")
+    lines.append(f"`Full context: auto-wrap of session {sid} (log: {LOGDIR}/{sid}.log); "
+                 "run /session-begin to load the continuation.`")
+    print("This session is being cleared after going idle; a separate auto-wrap preserves its full context. "
+          f"Write a stub summary of at most {len(lines)} short lines, in this order:\n"
+          + "\n".join(f"- {line}" for line in lines)
+          + "\nOmit everything else: no file lists, no code, no history.")
 
 
 def on_stop():
-    sid, transcript, cwd = read_event()
+    sid, transcript, cwd, _ = read_event()
     LOGDIR.mkdir(parents=True, exist_ok=True)
     with open(LOGDIR / f"{sid}.watchdog.lock", "w") as f:
         try:
@@ -195,11 +213,21 @@ def ago(seconds):
 
 
 def on_prompt():
-    sid, transcript, _ = read_event()
-    turns = [e for e in load(transcript) if e.get("type") == "assistant" and not e.get("isSidechain")]
+    sid, transcript, _, _ = read_event()
+    entries = [e for e in load(transcript) if not e.get("isSidechain")]
+    turns = [i for i, e in enumerate(entries) if e.get("type") == "assistant"]
     if not turns:
         return
-    last = turns[-1]
+    # The pre-compaction turn's usage and age no longer describe the cache; report the wrap's state as of now.
+    if any(e.get("subtype") == "compact_boundary" for e in entries[turns[-1]:]):
+        m = read_meta(sid)
+        if (m.get("trigger") == "pre-compact" and m.get("status") != "skipped"
+                and time.time() - m.get("updated", 0) < OFFER_SEC):
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+                f"This session's pre-compaction transcript {wrap_state(sid, m, here=True)}. "
+                "Before answering, tell the user this in one line and offer to run /session-begin."}}))
+        return
+    last = entries[turns[-1]]
     ack = LOGDIR / f"{sid}.cold-ack"
     if ack.exists() and ack.read_text() == last["timestamp"]:
         return  # already blocked once for this gap
@@ -225,6 +253,16 @@ def on_prompt():
         f"{nxt} Resubmit to continue here anyway."}))
 
 
+def wrap_state(sid, m, here=False):
+    if m.get("status") == "done":
+        return f"was auto-wrapped ({m.get('trigger')}); continuation: {m.get('continuation')}"
+    if m.get("status") == "failed":
+        return (f"failed to auto-wrap; log: {LOGDIR}/{sid}.log. "
+                f"Suggest running /session-wrap{'' if here else ' on it via /resume'}")
+    return (f"is being auto-wrapped right now ({m.get('status')}); log: {LOGDIR}/{sid}.log. "
+            "Tell the user to wait for it before running /session-begin")
+
+
 def on_start():
     e = json.load(sys.stdin)
     if e.get("source") not in ("startup", "clear"):
@@ -237,15 +275,8 @@ def on_start():
         return
     sid, m = max(metas, key=lambda x: x[1].get("updated", 0))
     write_meta(sid, offered=True)
-    if m.get("status") == "done":
-        state = f"was auto-wrapped ({m.get('trigger')}); continuation: {m.get('continuation')}"
-    elif m.get("status") == "failed":
-        state = f"failed to auto-wrap; log: {LOGDIR}/{sid}.log. Suggest running /session-wrap on it via /resume"
-    else:
-        state = (f"is being auto-wrapped right now ({m.get('status')}); log: {LOGDIR}/{sid}.log. "
-                 "Tell the user to wait for it before running /session-begin")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext":
-        f"The previous Claude Code session in this directory {state}. In your first reply, "
+        f"The previous Claude Code session in this directory {wrap_state(sid, m)}. In your first reply, "
         "tell the user this in one line and offer to run /session-begin."}}))
 
 
