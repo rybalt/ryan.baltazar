@@ -2,7 +2,7 @@
 # Claude Code status line — fish-prompt-flavored.
 #
 # Renders one line:
-#   <cwd>  <git>   │   <model>  ctx <used> (<pct%>)  $cost
+#   <cwd>  <git>   │   <model>  ctx <used> (<pct%>)  cache <remaining>  $cost
 #
 # Design ported from the rybalt fish prompt (fish/functions/fish_prompt.fish,
 # fish/conf.d/rb-prompt.fish):
@@ -14,13 +14,16 @@
 #     the line stays readable under both light and dark terminal themes.
 #
 # Claude-Code-specific segments (no fish analog): model name, context used
-# (parsed from the transcript), and cost (from the JSON).
+# (parsed from the transcript), prompt-cache time remaining, and cost (from
+# the JSON).
 #
 # Input: session JSON on stdin. Output: first line -> the status line.
 # Config (all env vars, all fall back safely on bad values):
-#   CLAUDE_STATUSLINE_CTX_GREEN   green ceiling in tokens (default 200000)
-#   CLAUDE_STATUSLINE_CTX_YELLOW  yellow ceiling in tokens (default 400000);
-#                                 also the 100% mark of the wrap-up budget %
+#   CLAUDE_STATUSLINE_CTX_GREEN   green ceiling in tokens (default 150000)
+#   CLAUDE_STATUSLINE_CTX_YELLOW  yellow ceiling in tokens (default 300000);
+#                                 also the 100% mark of the session-wrap budget %
+#   CLAUDE_STATUSLINE_CACHE_YELLOW_MIN  warm-cache minutes left at or below
+#                                 which the cache segment turns yellow (default 15)
 
 set -o pipefail
 
@@ -56,6 +59,7 @@ cwd=$(q '.workspace.current_dir // .cwd // empty')
 model_name=$(q '.model.display_name // empty')
 transcript=$(q '.transcript_path // empty')
 cost=$(q '.cost.total_cost_usd // 0')
+IFS=$'\t' read -r cache_warm cache_expires < <(q '.prompt_cache // empty | [.warm, (.expires_at | values | floor)] | @tsv')
 
 git_root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
 git_base=""
@@ -156,12 +160,12 @@ if [[ -n $transcript && -f $transcript ]]; then
     # tracks token count, not window fraction (650k on a 1M window is far
     # worse than the same 65% on a 200k window). Bands tuned for practical
     # Opus coding work — ~2x the adversarial breakpoints, since Opus decays
-    # slowest of the vendors: green <200k, yellow 200-400k, red >400k. Each
+    # slowest of the vendors: green <150k, yellow 150-300k, red >300k. Each
     # threshold is env-overridable; bad values fall back to the default.
-    green_max=${CLAUDE_STATUSLINE_CTX_GREEN:-200000}
-    yellow_max=${CLAUDE_STATUSLINE_CTX_YELLOW:-400000}
-    [[ $green_max =~ ^[1-9][0-9]*$ ]] || green_max=200000
-    [[ $yellow_max =~ ^[1-9][0-9]*$ ]] || yellow_max=400000
+    green_max=${CLAUDE_STATUSLINE_CTX_GREEN:-150000}
+    yellow_max=${CLAUDE_STATUSLINE_CTX_YELLOW:-300000}
+    [[ $green_max =~ ^[1-9][0-9]*$ ]] || green_max=150000
+    [[ $yellow_max =~ ^[1-9][0-9]*$ ]] || yellow_max=300000
     if ((used < green_max)); then
       c=$GREEN
     elif ((used < yellow_max)); then
@@ -178,9 +182,25 @@ if [[ -n $transcript && -f $transcript ]]; then
   fi
 fi
 
+# --- prompt cache ---------------------------------------------------------------
+cache_seg=""
+if [[ -n $cache_warm ]]; then
+  cache_yellow=${CLAUDE_STATUSLINE_CACHE_YELLOW_MIN:-15}
+  [[ $cache_yellow =~ ^[1-9][0-9]*$ ]] || cache_yellow=15
+  remaining=-1
+  [[ $cache_expires =~ ^[0-9]+$ ]] && remaining=$((cache_expires - $(date +%s)))
+  if [[ $cache_warm != true ]] || ((remaining <= 0)); then
+    cache_seg="${DIM}cache ${UNDIM}${RED}cold${RST}"
+  else
+    if ((remaining > cache_yellow * 60)); then c=$GREEN; else c=$YELLOW; fi
+    if ((remaining < 60)); then left="<1m"; else left="$((remaining / 60))m"; fi
+    cache_seg="${DIM}cache ${UNDIM}${c}${left}${RST}"
+  fi
+fi
+
 # --- assemble -----------------------------------------------------------------
 right=""
-for s in "$model_seg" "$ctx_seg"; do
+for s in "$model_seg" "$ctx_seg" "$cache_seg"; do
   [[ -n $s ]] && right+="${right:+  }$s"
 done
 
