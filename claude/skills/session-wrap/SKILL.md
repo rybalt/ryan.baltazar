@@ -5,7 +5,7 @@ description: Persist session decisions and facts into topic-specific PKM notes, 
 
 # Session Wrap
 
-Wrap up the current session by extracting significant context and persisting it to the PKM system. Optional arguments: `$ARGUMENTS` can contain topic hints or note paths to focus the scan (e.g., `AXRB-44 com.unity.xr.hands`). If no arguments are provided, scan the full conversation.
+Wrap up the current session by extracting significant context and persisting it to the PKM system. Optional arguments: `$ARGUMENTS` can contain topic hints or note paths to focus the scan (e.g., `PROJ-12 myproject`). If no arguments are provided, scan the full conversation.
 
 **Auto mode:** `--auto` in `$ARGUMENTS` (strip it before reading topic hints) runs the wrap unattended — the `SessionEnd` hook invokes it headless, so no user is present to answer. In auto mode:
 
@@ -18,18 +18,19 @@ Wrap up the current session by extracting significant context and persisting it 
 - **Every journal topic has a topic-note home.** Its decisions and facts go into an existing note section, or a new note or section (Phase 3c), never into the journal inline. Operational knowledge (workflow quirks, tool flags, gotchas) counts as facts.
 - **Decisions are the user's latest explicit word.** Before recording anything as undecided or listing options, search the transcript for the user's statements on it; a later user statement overrides earlier options. Never invent an open question the transcript doesn't raise.
 - **Always dispatch the Phase 1 state capture.** Transcript SHAs, push state, and PR/CI status are stale by definition; take them from `git`/`gh`, and mark any you can't verify as `unverified`. Tell the state-capture agent the auto-mode shell rule below.
-- **Shell rule (auto mode, including dispatched agents):** permissions allow only single read-only commands. One command per Bash call: no loops, `export`, `$(…)`, or `cd … &&` chains. Use `git -C <dir> …`; for `gh`, pass the host in the repo, e.g. `gh pr view 868 --repo github.cds.internal.unity3d.com/unity/xr --json …`. Read files with the Read tool, not `sed`/`cat`.
+- **Shell rule (auto mode, including dispatched agents):** permissions allow only single read-only commands. One command per Bash call: no loops, `export`, `$(…)`, or `cd … &&` chains. Use `git -C <dir> …`; for `gh`, pass the host in the repo, e.g. `gh pr view 868 --repo <host>/<owner>/<repo> --json …`. Read files with the Read tool, not `sed`/`cat`.
 - `--pkm <path>`: use `<path>` as the PKM root instead of the one below. `wiki-librarian` still searches the canonical wiki; map each path it returns to the same relative path under `<path>`, and never write outside `<path>`.
 
-**PKM root:** `/opt/UnitySrc/repos/rybalt-wiki` (a git repo — the canonical PKM; contains `_manifest.json`, `_scripts/`, `journal/`, etc.). Do NOT write to the old `~/Library/CloudStorage/GoogleDrive-…/My Drive/Notes` path — it is stale/abandoned. If `rybalt-wiki` ever moves, update this line rather than auto-detecting (multiple stale copies with `_manifest.json` exist).
+**PKM root:** `~/pkm` (a per-machine symlink to the wiki), or the `--pkm` path.
+
+**Wiki config:** read `<root>/_pkm.md` first. It declares the wiki's topic kinds (a table: Kind | Looks like | Notes live in | How to detect) and an "Optional steps" section naming the note-lookup mechanism and any after-write command. Format reference: [pkm-config-example.md](references/pkm-config-example.md). **If `_pkm.md` is missing, the wiki is journal-only:** write the journal entry (Phase 4) and the continuation note (Phase 5), and skip topic notes (Phase 3), `wiki-librarian` lookups and Phase 6. The auto-mode rule that every journal topic has a topic-note home does not apply; decisions reach the continuation note only.
 
 ## Phase 1: Scan & Detect Topics
 
 Scan the conversation history for significant topics. Look for:
 
-- **Ticket IDs** — Jira-style IDs (e.g., `AXRB-44`, `UUM-72628`). Match to `tickets/<ID>*.md` or `tickets/<ID>/` in the PKM. Ticket IDs are NOT reliably present in branch names. Detect them from: explicit mentions in the conversation, PR titles/bodies (query with `gh pr view`), or ask the user if the session involved ticket-driven work but no ID was mentioned. Auto mode: don't ask; write `ticket: unknown` on the topic's `Related:` line.
+- **Declared topic kinds** — each kind in `_pkm.md`'s Topic kinds table, detected as its "How to detect" column says and matched to the folder its "Notes live in" column names. Follow any per-kind rule there (for example, what to do when an ID is missing in auto mode).
 - **Pull requests** — PRs created, reviewed, or referenced during the session. Detect from `gh pr` commands, PR URLs, or `owner/repo#NNN` references. Use `gh pr view <number> --repo <owner/repo> --json number,title,url,state,headRefName,baseRefName,body` to fetch current metadata for each detected PR.
-- **Package names** — `com.unity.*` references. Match to `packages/<package-name>/` subdirs.
 - **Explicit note references** — File paths or note names mentioned in the conversation. Match to any PKM note.
 - **Design topics** — Architecture decisions, ADR discussions. Match to `design/` notes.
 - **Unmatched topics** — Significant discussion threads that don't map to existing PKM notes. Flag these separately.
@@ -58,7 +59,7 @@ The subagent captures state; it does **not** author categories 1–3 or the cont
 
 **Where each category lands (reference-style):** knowledge — 1 Decisions and 2 Discovered facts — is written **once**, into the topic note (or a project `docs/` file) in Phase 3. The journal (Phase 4) never restates it; it links to the sections that hold it. Session *state* — 3 WIP, 4 Artifacts, 5 Branch state, 6 Known issues, PRs, next steps — has no other durable home, so it lives in the journal. The continuation file (Phase 5) is the one deliberate duplicate: it must stand alone when piped into a fresh session.
 
-Match detected topics to existing PKM notes with the **`wiki-librarian`** skill (`locate` — it owns the `_manifest.json` / taxonomy lookup) rather than scanning the manifest by hand.
+Match detected topics to existing PKM notes with the **`wiki-librarian`** skill (`locate` — it owns the lookup `_pkm.md` names, such as a manifest, and the folder taxonomy) rather than searching by hand.
 
 ## Phase 2: Confirm Targets
 
@@ -74,8 +75,8 @@ Example:
 ```
 Question: "Which topics should be included in the session wrap?"
 Options:
-- "AXRB-44 — tickets/AXRB-44-hand-tracking.md — investigated joint data pipeline"
-- "com.unity.xr.hands — packages/com.unity.xr.hands/architecture.md — reviewed subsystem lifecycle"
+- "PROJ-12 — tickets/PROJ-12-sync-retry.md — investigated the retry pipeline"
+- "myproject — projects/myproject/architecture.md — reviewed the plugin lifecycle"
 - "session-wrap skill (NEW) — no existing note — designed and built the skill"
 ```
 
@@ -170,7 +171,7 @@ tags: [session-log]
 
 ## Topic: <topic name>
 
-**Related:** [note-name.md → "Section heading"](../relative/path) (~Lnn) | TICKET-ID | com.unity.package.name
+**Related:** [note-name.md → "Section heading"](../relative/path) (~Lnn) | <topic-kind ID or name>
 
 ### Where the content lives
 - <what was decided/learned, as a short label> → [note.md](../relative/path) "Section heading" (+ its YYYY-MM-DD Session Log entry)
@@ -216,7 +217,7 @@ Prompt`; keep that pointer block last.
 - Omit empty sections.
 - Keep bullet points concise — one line each.
 - Use relative paths for all inter-note links (relative to `journal/`); anchor on heading text plus `~L` hints.
-- The `Related:` line links to the topic's primary note section and lists ticket IDs / package names as plain text.
+- The `Related:` line links to the topic's primary note section and lists the IDs or names of the topic kinds it matched (from `_pkm.md`) as plain text.
 
 ## Phase 5: Write Continuation Prompt File
 
@@ -279,11 +280,11 @@ This file is designed to be piped into a new Claude Code session:
 cat journal/_continuations/YYYY-MM-DD.md
 ```
 
-## Phase 6: Regenerate Manifest
+## Phase 6: Run the After-Write Command
 
-Run `python3 _scripts/gen-manifest.py` from the PKM root to update `_manifest.json` with any new or modified files.
+Only if `_pkm.md`'s Optional steps name an after-write command (for example `python3 _scripts/gen-manifest.py`, which regenerates `_manifest.json`): run it from the PKM root. Otherwise skip this phase.
 
-Verify the script completes successfully. If it fails, report the error to the user.
+Verify the command completes successfully. If it fails, report the error to the user.
 
 ## Post-Wrap Summary
 

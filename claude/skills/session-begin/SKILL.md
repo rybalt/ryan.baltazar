@@ -5,9 +5,11 @@ description: Resume work from a previous session by loading PKM journal context,
 
 # Session Begin
 
-Resume a previous session's context. Optional arguments: `$ARGUMENTS` can specify a topic to focus on (e.g., `AXRB-44`, `com.unity.xr.hands`, or a free-text topic name). If no arguments are provided, the skill will present available topics from the most recent session wrap.
+Resume a previous session's context. Optional arguments: `$ARGUMENTS` can specify a topic to focus on (e.g., `PROJ-12`, `myproject`, or a free-text topic name). If no arguments are provided, the skill will present available topics from the most recent session wrap.
 
-**PKM root:** `/opt/UnitySrc/repos/rybalt-wiki` (a git repo — the canonical PKM). Do NOT use the old `~/Library/CloudStorage/GoogleDrive-…/My Drive/Notes` path — it is stale/abandoned (journal frozen at 2026-07-13).
+**PKM root:** `~/pkm` (a per-machine symlink to the wiki).
+
+**Wiki config:** read `<root>/_pkm.md` first; it declares the wiki's topic kinds and its optional lookup mechanism (format: `session-wrap`'s `references/pkm-config-example.md`). **If `_pkm.md` is missing, the wiki is journal-only:** read the journal entry and the continuation note, and skip `wiki-librarian` lookups and topic-note loading. Phase 1 then resolves a topic argument itself, scanning `journal/*.md` `## Topic:` headings newest-first, and Phase 4 loads only the continuation's source files.
 
 ## Phase 1: Find Most Recent Session Wrap
 
@@ -168,8 +170,7 @@ Session resumed from YYYY-MM-DD wrap.
 
 ---
 Other open threads (not loaded):
-  • <package/topic> — <one-liner status>
-  • <ticket> — <one-liner status>
+  • <topic> — <one-liner status>
 ```
 
 After the briefing, ask:

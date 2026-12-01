@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-PKM = os.environ.get("SESSION_WRAP_PKM", "/opt/UnitySrc/repos/rybalt-wiki")
+PKM = os.environ.get("SESSION_WRAP_PKM") or str(Path.home() / "pkm")
 MODEL = os.environ.get("SESSION_WRAP_MODEL", "sonnet")
 MAX_USD = os.environ.get("SESSION_WRAP_MAX_USD", "10")
 MIN_PROMPTS = int(os.environ.get("SESSION_WRAP_MIN_PROMPTS", "2"))

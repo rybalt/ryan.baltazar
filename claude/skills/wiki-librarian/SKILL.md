@@ -1,6 +1,6 @@
 ---
 name: wiki-librarian
-description: Search the personal PKM/wiki (rybalt-wiki) and auto-memory for prior analysis, decisions, facts, tickets, and note locations. Use it two ways. (1) Recall — "where did I decide X", "is there a note on Y", "what's the ticket for Z", "which journal covered topic W". (2) Check-before-you-dig — BEFORE researching any Unity XR/OpenXR topic from scratch, and before reading source to understand how a subsystem, API, feature, or ticket works, query the wiki first: a prior session may have already analyzed it and written it up, so loading that note beats re-deriving it from code. Two modes: `locate` returns a coordinate manifest (path + heading + range) of wiki note sections; `answer` returns a short cited answer across the wiki AND the auto-memory store. Invoke it proactively before hand-searching the PKM, before code-spelunking a topic that might be documented, or before answering a "what did I/we decide or learn about …" question from memory; session-begin and session-wrap also dispatch it. Read-only — it points at sources, it never paraphrases their content in their place.
+description: Search the personal PKM/wiki and auto-memory for prior analysis, decisions, facts, tickets, and note locations. Use it two ways. (1) Recall — "where did I decide X", "is there a note on Y", "what's the ticket for Z", "which journal covered topic W". (2) Check-before-you-dig — BEFORE researching any topic from scratch, and before reading source to understand how a subsystem, API, feature, or ticket works, query the wiki first: a prior session may have already analyzed it and written it up, so loading that note beats re-deriving it from code. Two modes: `locate` returns a coordinate manifest (path + heading + range) of wiki note sections; `answer` returns a short cited answer across the wiki AND the auto-memory store. Invoke it proactively before hand-searching the PKM, before code-spelunking a topic that might be documented, or before answering a "what did I/we decide or learn about …" question from memory; session-begin and session-wrap also dispatch it. Read-only — it points at sources, it never paraphrases their content in their place.
 ---
 
 # Wiki Librarian
@@ -10,12 +10,17 @@ answer** — never a summary standing in for the source. The whole value is that
 caller can trust what comes back to be either the real coordinates of the content
 or a bounded, cited fact — so it can load the real text itself and reason over it.
 
-**PKM root:** `/opt/UnitySrc/repos/rybalt-wiki` (a git repo — journal, tickets,
-packages, design, reference, plus `_manifest.json` and per-dir `_index.md`).
+**PKM root:** `~/pkm` (a per-machine symlink to the wiki: `journal/`, any
+topic-kind folders, per-dir `_index.md`).
+**Wiki config:** read `<root>/_pkm.md` first. It declares the topic kinds (Kind |
+Looks like | Notes live in | How to detect) and, under "Optional steps", the lookup
+mechanism (for example a `_manifest.json` index). **If `_pkm.md` is missing, the
+wiki is journal-only:** search `journal/` (and `_continuations/`) with `rg` and
+auto-memory, and skip the index and taxonomy steps below.
 **Auto-memory store:** per-project, at `~/.claude/projects/<munged-cwd>/memory/`,
 where `<munged-cwd>` is the session's working directory with `/`, `_`, and `.`
-replaced by `-` (e.g. `/opt/UnitySrc/Microgestures_XR-10899` →
-`-opt-UnitySrc-Microgestures-XR-10899`). If that exact dir is absent, glob
+replaced by `-` (e.g. `/Users/me/src/my_repo.v2` →
+`-Users-me-src-my-repo-v2`). If that exact dir is absent, glob
 `~/.claude/projects/*/memory/` and pick the closest match to the cwd. One fact per
 file, indexed by `MEMORY.md`. Searched by `answer` only.
 
@@ -59,13 +64,13 @@ lossy paraphrase `locate` exists to avoid. If nothing supports an answer, say so
 
 Exploit the indexes before brute-forcing full text — they're cheap and precise.
 
-1. **Index first.** `_manifest.json` at the PKM root is the fast path — its `notes`
-   carry `title`/`tags`/`category`/`ticket`/`package`/`path`, `tickets` are keyed by
-   ID, `packages` by name, and `index_files` list `title`/`covers`. Match there,
-   then read the matched directory's `_index.md` for orientation.
+1. **Index first, if `_pkm.md` names one.** An index such as `_manifest.json` at
+   the PKM root is the fast path; `_pkm.md` says what it holds. Match there, then
+   read the matched directory's `_index.md` for orientation. With no index named,
+   `rg` over the wiki (titles, headings, frontmatter `tags`) is the first pass.
 2. **Taxonomy.** Route by kind: `journal/` (+ `_continuations/`) for session logs,
-   `tickets/<ID>` for ticket work, `packages/<pkg>` for package notes, `design/`
-   for ADRs/design notes, `reference/` for durable references.
+   each topic kind `_pkm.md` declares to the folder it names, `design/` for
+   ADRs/design notes, `reference/` for durable references.
 3. **Full-text fallback.** `rg` over the matched subtree when the index doesn't
    pin it.
 4. **Journal-time queries.** "the most recent journal *containing* topic X" → scan
@@ -77,8 +82,8 @@ Exploit the indexes before brute-forcing full text — they're cheap and precise
 
 ## Read-only
 
-Never create, edit, or delete anything — including `_manifest.json`. Index regen
-belongs to session-wrap (Phase 6), not here. Staying read-only is what makes this
+Never create, edit, or delete anything — including any index file. Index regen,
+where `_pkm.md` names it, belongs to session-wrap (Phase 6), not here. Staying read-only is what makes this
 safe to invoke anywhere, inline or dispatched.
 
 ## Output discipline
@@ -94,19 +99,19 @@ safe to invoke anywhere, inline or dispatched.
 
 ## Output examples
 
-**`locate`** — "resume the microgesture rotation bug":
+**`locate`** — "resume the sync retry bug":
 
 ```
-packages/com.unity.xr.openxr/microgesture-demo-project.md → "On-device status" (~L53-55) — the don/doff 90° arrow-roll bug + diagnostic hypothesis
-packages/com.unity.xr.openxr/microgesture-demo-project.md → "Session Log" (~L63-70) — 2026-08-13: found the bug, built the diagnostic APK, awaiting capture
-packages/com.unity.xr.openxr/_index.md → "Notes" (~L15-27) — where the openxr package notes sit
+projects/myproject/sync-engine.md → "Retry behaviour" (~L53-55) — the double-retry bug + diagnostic hypothesis
+projects/myproject/sync-engine.md → "Session Log" (~L63-70) — 2026-08-13: found the bug, built the diagnostic build, awaiting capture
+projects/myproject/_index.md → "Notes" (~L15-27) — where the myproject notes sit
 ```
 
-**`answer`** — "what editor must I build the microgesture demo with, and why":
+**`answer`** — "what toolchain must I build myproject with, and why":
 
 ```
-6000.4.0b11 — 6.7a4's mac-ARM64 NativeAOT il2cpp segfaults during --convert-to-cpp (UUM-125068).
-Cites: memory/microgesture-demo-ported-to-6.4-uum-125068.md; packages/com.unity.xr.openxr/microgesture-demo-project.md:"Editor / toolchain".
+Toolchain 1.4 — 1.5's ARM64 build segfaults during code generation (PROJ-12).
+Cites: memory/myproject-pinned-to-toolchain-1-4.md; projects/myproject/sync-engine.md:"Toolchain".
 ```
 
 **Not found** — "arkit occlusion perf": return "No PKM note or memory covers that."

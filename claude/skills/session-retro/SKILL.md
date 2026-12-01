@@ -13,9 +13,15 @@ description: >
 
 # session-retro
 
-**Output file:** `/opt/UnitySrc/repos/rybalt-wiki/retros/YYYY-MM-DD-<slug>.md`
-(today's date, kebab-case slug for the session's theme). The `retros/`
-category and naming rule are defined in the PKM CLAUDE.md.
+**Output file:** `~/pkm/retros/YYYY-MM-DD-<slug>.md` (`~/pkm` is a
+per-machine symlink to the wiki; today's date, kebab-case slug for the
+session's theme). If the wiki has a CLAUDE.md, it defines the `retros/`
+category and naming rule.
+
+**Wiki config:** read `~/pkm/_pkm.md` first; its "Optional steps" name any
+after-write command. **If `_pkm.md` is missing, the wiki is journal-only:**
+still write the retro (it links to the journal), and skip the after-write
+step in Phase 4.
 
 ## Phase 1: Carry forward prior actions
 
@@ -44,7 +50,7 @@ correction) or a concrete payoff. Skip generic observations.
 
 ## Phase 3: Write the retro
 
-Use this structure (see `retros/2026-08-05-hands-whats-new-session.md` as the
+Use this structure (the most recent retro in `retros/`, if any, is the
 exemplar):
 
 ```markdown
@@ -104,8 +110,8 @@ rationale in prose, no arrow chains, no casual verbs, no meta-commentary.
 
 ## Phase 4: Finish
 
-1. Regenerate the manifest: `python3 _scripts/gen-manifest.py` from the PKM
-   root.
+1. If `_pkm.md` names an after-write command (for example
+   `python3 _scripts/gen-manifest.py`), run it from the PKM root.
 2. Chat output: file path, one-line theme, the top win, the top failure, and
    the Actions list. Do not repeat the full document.
 3. The retro file is uncommitted — remind the user to stage it with their
