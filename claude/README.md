@@ -9,6 +9,7 @@ Global [Claude Code](https://docs.anthropic.com/en/docs/claude-code) configurati
 | `CLAUDE_home.md` | `~/.claude/CLAUDE.md` | Preferences loaded into every session. |
 | `scripts/` | `~/.claude/scripts` | `session-wrap-hook`. |
 | `statusline.sh` | `~/.claude/statusline.sh` | Status line: cwd, git, model, context, prompt cache, cost. |
+| `skills/*` | `~/.claude/skills/*`, one link each | `session-wrap`, `session-begin`, `session-retro`, `wiki-librarian`, `techwrite`, `classify-changes`, `debug-instrumentation`, `stack-map`. |
 
 Deploying also links `~/.claude/skills/rbf` to `~/src/rb-forge/.claude/skills/rbf` when that checkout exists.
 
@@ -31,10 +32,15 @@ Deselect `claude-work` on a personal machine: `./deploy/deploy.py --all` include
 It differs per machine and can hold API keys. Two things in it have to be set by hand:
 
 - `statusLine`: `{"type": "command", "command": "~/.claude/statusline.sh"}`.
-- Session wrap: `env.SESSION_WRAP_PKM` names the wiki the wraps go to (the script defaults to the work wiki), and the
-  `SessionEnd`, `PreCompact`, `Stop`, `UserPromptSubmit` and `SessionStart` hooks call
-  `~/.claude/scripts/session-wrap-hook` with `end`, `compact`, `stop`, `prompt` and `start`. The hook needs a
-  `/session-wrap` skill, which lives with the wiki.
+- Session wrap: the `SessionEnd`, `PreCompact`, `Stop`, `UserPromptSubmit` and `SessionStart` hooks call
+  `~/.claude/scripts/session-wrap-hook` with `end`, `compact`, `stop`, `prompt` and `start`.
+
+## The wiki: `~/pkm`
+
+The session skills, `wiki-librarian` and the wrap hook all use `~/pkm`. Link it by hand to the machine's wiki
+(`ln -s ~/src/rb-wiki ~/pkm`). `SESSION_WRAP_PKM` overrides it for the hook. A wiki describes its topic kinds in
+`_pkm.md` at its root (format: `skills/session-wrap/references/pkm-config-example.md`); without that file the skills
+keep a journal only.
 
 ## Shell tool dependencies
 

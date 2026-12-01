@@ -5,6 +5,22 @@ links:
     target: ~/.claude/scripts
   - source: statusline.sh
     target: ~/.claude/statusline.sh
+  - source: skills/classify-changes
+    target: ~/.claude/skills/classify-changes
+  - source: skills/debug-instrumentation
+    target: ~/.claude/skills/debug-instrumentation
+  - source: skills/session-begin
+    target: ~/.claude/skills/session-begin
+  - source: skills/session-retro
+    target: ~/.claude/skills/session-retro
+  - source: skills/session-wrap
+    target: ~/.claude/skills/session-wrap
+  - source: skills/stack-map
+    target: ~/.claude/skills/stack-map
+  - source: skills/techwrite
+    target: ~/.claude/skills/techwrite
+  - source: skills/wiki-librarian
+    target: ~/.claude/skills/wiki-librarian
 
 post_link:
   # The rbf skill stays versioned with the CLI it describes, so link it from the
