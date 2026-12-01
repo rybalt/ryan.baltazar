@@ -12,7 +12,7 @@ export const meta = {
   ],
 }
 
-// Derived from rybalt/claude/workflows/diffstack.js; keep the two diffable. Differences:
+// Derived from rybalt/claude-work/workflows/diffstack.js; keep the two diffable. Differences:
 //   - Tests entries are `dotnet: [<target>] [<filter args>]` for xUnit v3 on Microsoft.Testing.Platform (MTP):
 //     target = test project dir/csproj (`--project`), .sln/.slnx (`--solution`), or empty (the solution found in
 //     the project dir); filter args ∈ FILTER_OPTIONS. The script parses entries; unparsable or unrecognized entries
@@ -420,7 +420,7 @@ const STEP_NOTE = 'You are one step inside a workflow the user already launched.
 const step = (prompt, opts) => agent(`${STEP_NOTE}\n\n${prompt}`, opts)
 
 
-const SCRIPTS = '/opt/UnitySrc/repos/rybalt/claude/scripts'
+const SCRIPTS = '/opt/UnitySrc/repos/rybalt/claude-work/scripts'
 const MAX_FIX_ROUNDS = 2
 const baseRef = (args && args.base) || 'origin/main'
 const { plan, repo } = args ?? {}

@@ -304,7 +304,7 @@ const STEP_NOTE = 'You are one step inside a workflow the user already launched.
 const step = (prompt, opts) => agent(`${STEP_NOTE}\n\n${prompt}`, opts)
 
 
-const SCRIPTS = '/opt/UnitySrc/repos/rybalt/claude/scripts'
+const SCRIPTS = '/opt/UnitySrc/repos/rybalt/claude-work/scripts'
 const MAX_FIX_ROUNDS = 2
 const { plan, repo, project } = args ?? {}
 const baseRef = (args && args.base) || 'origin/main'

@@ -7,9 +7,8 @@ Global [Claude Code](https://docs.anthropic.com/en/docs/claude-code) configurati
 | File | Deployed to | What it is |
 |---|---|---|
 | `CLAUDE_home.md` | `~/.claude/CLAUDE.md` | Preferences loaded into every session. |
-| `scripts/` | `~/.claude/scripts` | `session-wrap-hook`, plus the diffstack scripts the work loop calls. |
+| `scripts/` | `~/.claude/scripts` | `session-wrap-hook`. |
 | `statusline.sh` | `~/.claude/statusline.sh` | Status line: cwd, git, model, context, prompt cache, cost. |
-| `workflows/diffstack.js` | not linked | The work loop's workflow. It runs from the repo path. |
 
 Deploying also links `~/.claude/skills/rbf` to `~/src/rb-forge/.claude/skills/rbf` when that checkout exists.
 
@@ -23,6 +22,7 @@ documents go.
 | `rules/work.md` | `~/.claude/rules/work.md` | The Unity wiki rule and the diffstack dev loop. Claude Code loads every file in `~/.claude/rules/` beside `CLAUDE.md`. |
 | `agents/` | `~/.claude/agents/` | `diff-coder`, `diff-reviewer`. |
 | `skills/diff-review` | `~/.claude/skills/diff-review` | The review skill `diff-reviewer` runs. |
+| `workflows/`, `scripts/` | not linked | `diffstack.js`, `diffstack-dotnet.js` and the scripts they call (`diffstack`, `gen-task-brief`, `gen-review-package`). They run from the repo path. |
 
 Deselect `claude-work` on a personal machine: `./deploy/deploy.py --all` includes it.
 
