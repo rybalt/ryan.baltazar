@@ -1,0 +1,11 @@
+# Work machine only: the diffstack loop and the Unity wiki rules.
+# Do not deploy on a personal machine (`--all` includes it; deselect it there).
+links:
+  - source: rules/work.md
+    target: ~/.claude/rules/work.md
+  - source: agents/diff-coder.md
+    target: ~/.claude/agents/diff-coder.md
+  - source: agents/diff-reviewer.md
+    target: ~/.claude/agents/diff-reviewer.md
+  - source: skills/diff-review
+    target: ~/.claude/skills/diff-review

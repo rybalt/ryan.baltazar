@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+"""Auto-wrap Claude Code sessions headless via `/session-wrap --auto`.
+
+Runs a fresh Sonnet session on a condensed transcript instead of `--resume`: a forked
+`-p` session misses the live session's prompt cache anyway, so the context size drives cost.
+
+    session-wrap-hook end       SessionEnd: wrap new work now
+    session-wrap-hook compact   PreCompact: wrap the pre-compaction transcript before it's summarized
+    session-wrap-hook stop      Stop: ensure an idle watchdog runs for the session
+    session-wrap-hook prompt    UserPromptSubmit: block once when the cache is cold and the context large
+    session-wrap-hook start     SessionStart: offer /session-begin after a recent auto-wrap in this cwd
+    session-wrap-hook condense TRANSCRIPT [--until TS]   print the condensed transcript
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+PKM = os.environ.get("SESSION_WRAP_PKM", "/opt/UnitySrc/repos/rybalt-wiki")
+MODEL = os.environ.get("SESSION_WRAP_MODEL", "sonnet")
+MAX_USD = os.environ.get("SESSION_WRAP_MAX_USD", "10")
+MIN_PROMPTS = int(os.environ.get("SESSION_WRAP_MIN_PROMPTS", "2"))
+IDLE_SEC = int(60 * float(os.environ.get("SESSION_WRAP_IDLE_MIN", "60")))  # the prompt-cache TTL
+IDLE_COMPACT_SEC = int(60 * float(os.environ.get("SESSION_WRAP_IDLE_COMPACT_MIN", "50")))
+COLD_MIN_TOKENS = int(os.environ.get("SESSION_WRAP_COLD_MIN_TOKENS", "100000"))
+OFFER_SEC = 3600 * float(os.environ.get("SESSION_WRAP_OFFER_HOURS", "24"))
+LOGDIR = Path.home() / ".claude" / "wrap-logs"
+
+# Base input $/MTok; a 1 h cache write costs 2x. Longest prefix wins.
+INPUT_USD = {"claude-fable": 10, "claude-opus-5-5": 4, "claude-opus": 5, "claude-sonnet": 2, "claude-haiku-5": 0.1}
+
+RESULT_MAX, HANDBACK_MAX, INPUT_MAX, BASH_MAX = 400, 1500, 300, 600
+
+READ_ONLY_GIT = ["status", "log", "diff", "show", "rev-parse", "rev-list", "for-each-ref", "ls-remote",
+                 "merge-base", "describe", "branch --list", "branch -a", "branch -v", "stash list",
+                 "remote -v", "worktree list"]
+READ_ONLY_GH = ["pr view", "pr list", "pr checks", "run view", "run list"]
+
+
+def load(transcript):
+    with open(transcript) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def is_real_prompt(e):
+    c = e.get("message", {}).get("content")
+    return (e.get("type") == "user" and not e.get("isMeta") and isinstance(c, str)
+            and "<agent-message" not in c and "<task-notification" not in c)
+
+
+def trunc(s, n):
+    return s if len(s) <= n else f"{s[:n]}…[+{len(s) - n}]"
+
+
+def condense(entries, until=None):
+    es = [e for e in entries if not e.get("isSidechain")
+          and (e.get("type") in ("user", "assistant") or e.get("subtype") == "compact_boundary")
+          and (until is None or e.get("timestamp", "") < until)]
+    boundaries = [i for i, e in enumerate(es) if e.get("subtype") == "compact_boundary"]
+    if boundaries:
+        es = es[boundaries[-1]:]
+
+    # Streaming writes one line per content block; regroup them by message id.
+    blocks = {}
+    for e in es:
+        if e["type"] == "assistant":
+            blocks.setdefault(e["message"]["id"], []).extend(e["message"]["content"])
+
+    out, seen, prev = [], set(), None
+
+    def emit(kind, text, ts=None):
+        nonlocal prev
+        if kind == "user":
+            out.extend(["", f"## User ({ts})", "", text])
+        else:
+            if prev != "assistant":
+                out.extend(["", "## Assistant", ""])
+            out.append(text)
+        prev = kind
+
+    for e in es:
+        if e.get("subtype") == "compact_boundary":
+            emit("user", f"[compact boundary] {json.dumps(e.get('compactMetadata', {}))}", e["timestamp"])
+        elif e["type"] == "assistant":
+            mid = e["message"]["id"]
+            if mid in seen:
+                continue
+            seen.add(mid)
+            for b in blocks[mid]:
+                if b["type"] == "text":
+                    emit("assistant", b["text"])
+                elif b["type"] == "tool_use":
+                    if b["name"] == "Bash":
+                        arg = trunc(b["input"].get("command", ""), BASH_MAX).replace("\n", " ⏎ ")
+                    else:
+                        arg = json.dumps({k: trunc(v, INPUT_MAX) if isinstance(v, str) else v
+                                          for k, v in b["input"].items()}, ensure_ascii=False, separators=(",", ":"))
+                    emit("assistant", f"→ Tool({b['name']}): {arg}")
+        else:
+            c = e["message"]["content"]
+            if isinstance(c, str):
+                origin = e.get("origin") or {}
+                if e.get("isMeta"):
+                    if origin.get("handback"):
+                        body = origin.get("body", "").split("The report follows:\n")[-1].replace("\n  ", "\n")
+                        emit("assistant", f"[subagent hand-back {origin.get('name', '')}] {trunc(body, HANDBACK_MAX)}")
+                elif c.startswith("<local-command"):
+                    continue
+                elif c.startswith("<task-notification"):
+                    emit("assistant", f"[task notification] {trunc(c, HANDBACK_MAX)}")
+                else:
+                    emit("user", c, e["timestamp"])
+            else:
+                for b in c:
+                    if b.get("type") == "tool_result":
+                        r = b.get("content")
+                        if not isinstance(r, str):
+                            r = "\n".join(x.get("text", "") for x in r or [] if x.get("type") == "text")
+                        emit("assistant", "← " + trunc(r, RESULT_MAX))
+    return "\n".join(out) + "\n"
+
+
+def pending(sid, transcript, until=None):
+    """(since, last prompt timestamp) if the session has unwrapped work before `until`, else None."""
+    mark = LOGDIR / f"{sid}.wrapped"
+    since = mark.read_text().strip() if mark.exists() else ""
+    prompts = [e for e in load(transcript) if is_real_prompt(e) and since < e["timestamp"] < (until or "~")]
+    if len(prompts) < (1 if since else MIN_PROMPTS):
+        return None
+    if "<command-name>/session-wrap</command-name>" in prompts[-1]["message"]["content"]:
+        return None
+    return since, prompts[-1]["timestamp"]
+
+
+def read_event():
+    e = json.load(sys.stdin)
+    sid, transcript = e.get("session_id"), e.get("transcript_path")
+    if not sid or not transcript or not Path(transcript).is_file():
+        sys.exit(0)
+    return sid, transcript, e.get("cwd") or str(Path.home()), e
+
+
+def spawn(mode, sid, transcript, cwd, *extra):
+    LOGDIR.mkdir(parents=True, exist_ok=True)
+    # Hooks get ~1.5 s: detach into a new session so the child outlives the hook and Claude Code.
+    with open(LOGDIR / f"{sid}.log", "a") as log:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), mode, sid, transcript, cwd, *extra],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+
+def on_end():
+    sid, transcript, cwd, _ = read_event()
+    if pending(sid, transcript):
+        write_meta(sid, cwd=cwd, status="queued", trigger="session-end", updated=time.time(), offered=False)
+        spawn("--wrap", sid, transcript, cwd)
+
+
+def on_compact():
+    sid, transcript, cwd, event = read_event()
+    # Idle compaction reports trigger "auto" like window-limit compaction; only transcript age tells them apart.
+    idle = (event.get("trigger") != "manual"
+            and time.time() - Path(transcript).stat().st_mtime >= IDLE_COMPACT_SEC)
+    # Compaction appends a boundary the condenser would start from; cut the wrap off before it.
+    until = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    continuation = None
+    if pending(sid, transcript, until):
+        write_meta(sid, cwd=cwd, status="queued", trigger="pre-compact", updated=time.time(), offered=False)
+        spawn("--wrap", sid, transcript, cwd, "pre-compact", until)
+    else:
+        continuation = read_meta(sid).get("continuation")
+    if not idle:
+        return
+    lines = ["the session goal", "the current step and its state", "the git branch(es) in play"]
+    if continuation:
+        lines.append(f"`Continuation: {continuation}`")
+    lines.append(f"`Full context: auto-wrap of session {sid} (log: {LOGDIR}/{sid}.log); "
+                 "run /session-begin to load the continuation.`")
+    print("This session is being cleared after going idle; a separate auto-wrap preserves its full context. "
+          f"Write a stub summary of at most {len(lines)} short lines, in this order:\n"
+          + "\n".join(f"- {line}" for line in lines)
+          + "\nOmit everything else: no file lists, no code, no history.")
+
+
+def on_stop():
+    sid, transcript, cwd, _ = read_event()
+    LOGDIR.mkdir(parents=True, exist_ok=True)
+    with open(LOGDIR / f"{sid}.watchdog.lock", "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return  # a live watchdog re-reads the transcript mtime, so this turn is already covered
+    spawn("--watch", sid, transcript, cwd)
+
+
+def read_meta(sid):
+    try:
+        return json.loads((LOGDIR / f"{sid}.meta.json").read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def write_meta(sid, **fields):
+    LOGDIR.mkdir(parents=True, exist_ok=True)
+    (LOGDIR / f"{sid}.meta.json").write_text(json.dumps({**read_meta(sid), **fields}))
+
+
+def ago(seconds):
+    return f"{seconds / 3600:.1f} h" if seconds >= 3600 else f"{seconds // 60:.0f} min"
+
+
+def on_prompt():
+    sid, transcript, _, _ = read_event()
+    entries = [e for e in load(transcript) if not e.get("isSidechain")]
+    turns = [i for i, e in enumerate(entries) if e.get("type") == "assistant"]
+    if not turns:
+        return
+    # The pre-compaction turn's usage and age no longer describe the cache; report the wrap's state as of now.
+    if any(e.get("subtype") == "compact_boundary" for e in entries[turns[-1]:]):
+        m = read_meta(sid)
+        if (m.get("trigger") == "pre-compact" and m.get("status") != "skipped"
+                and time.time() - m.get("updated", 0) < OFFER_SEC):
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+                f"This session's pre-compaction transcript {wrap_state(sid, m, here=True)}. "
+                "Before answering, tell the user this in one line and offer to run /session-begin."}}))
+        return
+    last = entries[turns[-1]]
+    ack = LOGDIR / f"{sid}.cold-ack"
+    if ack.exists() and ack.read_text() == last["timestamp"]:
+        return  # already blocked once for this gap
+    cold = time.time() - datetime.fromisoformat(last["timestamp"]).timestamp()
+    u = last["message"].get("usage", {})
+    tokens = u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0) + u.get("cache_creation_input_tokens", 0)
+    if cold < IDLE_SEC or tokens < COLD_MIN_TOKENS:
+        return
+    LOGDIR.mkdir(parents=True, exist_ok=True)
+    ack.write_text(last["timestamp"])
+
+    model = last["message"].get("model", "")
+    price = next((v for k, v in sorted(INPUT_USD.items(), key=lambda kv: -len(kv[0])) if model.startswith(k)), None)
+    cost = f" (~${tokens * 2 * price / 1e6:.2f} on {model})" if price else ""
+    meta = read_meta(sid)
+    if pending(sid, transcript):
+        nxt = (f"/clear auto-wraps the unwrapped work (a few minutes; log: {LOGDIR}/{sid}.log); "
+               "run /session-begin once it lands.")
+    else:
+        nxt = f"Run /clear then /session-begin; the continuation is {meta.get('continuation', 'in the journal')}."
+    print(json.dumps({"decision": "block", "reason":
+        f"Prompt cache expired {ago(cold)} ago; continuing re-caches ~{tokens // 1000}k tokens{cost}. "
+        f"{nxt} Resubmit to continue here anyway."}))
+
+
+def wrap_state(sid, m, here=False):
+    if m.get("status") == "done":
+        return f"was auto-wrapped ({m.get('trigger')}); continuation: {m.get('continuation')}"
+    if m.get("status") == "failed":
+        return (f"failed to auto-wrap; log: {LOGDIR}/{sid}.log. "
+                f"Suggest running /session-wrap{'' if here else ' on it via /resume'}")
+    return (f"is being auto-wrapped right now ({m.get('status')}); log: {LOGDIR}/{sid}.log. "
+            "Tell the user to wait for it before running /session-begin")
+
+
+def on_start():
+    e = json.load(sys.stdin)
+    if e.get("source") not in ("startup", "clear"):
+        return
+    cwd, now = e.get("cwd"), time.time()
+    metas = [(f.name.removesuffix(".meta.json"), m) for f in LOGDIR.glob("*.meta.json")
+             if (m := json.loads(f.read_text())).get("cwd") == cwd and not m.get("offered")
+             and now - m.get("updated", 0) < OFFER_SEC and m.get("status") != "skipped"]
+    if not metas:
+        return
+    sid, m = max(metas, key=lambda x: x[1].get("updated", 0))
+    write_meta(sid, offered=True)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext":
+        f"The previous Claude Code session in this directory {wrap_state(sid, m)}. In your first reply, "
+        "tell the user this in one line and offer to run /session-begin."}}))
+
+
+def watch(sid, transcript, cwd):
+    with open(LOGDIR / f"{sid}.watchdog.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        while True:
+            try:
+                idle = time.time() - Path(transcript).stat().st_mtime
+            except FileNotFoundError:
+                return
+            if idle >= IDLE_SEC:
+                break
+            time.sleep(IDLE_SEC - idle + 1)
+    wrap(sid, transcript, cwd, trigger="idle")
+
+
+def wait_until_settled(path):
+    time.sleep(5)  # the transcript is written asynchronously
+    for _ in range(60):
+        m = path.stat().st_mtime
+        time.sleep(2)
+        if path.stat().st_mtime == m:
+            return
+
+
+def acquire_lock():
+    # Serialize wraps: concurrent runs would race on the same journal/continuation files.
+    lock = LOGDIR / ".lock"
+    for _ in range(900):
+        try:
+            lock.mkdir()
+            return lock
+        except FileExistsError:
+            time.sleep(2)
+    sys.exit("timed out waiting for wrap lock")
+
+
+def wrap(sid, transcript, cwd, trigger="session-end", until=None):
+    """Run the headless wrap; True iff it succeeded."""
+    wait_until_settled(Path(transcript))
+    lock = acquire_lock()
+    try:
+        # Re-check under the lock: a concurrent end/idle wrap may have just covered this work.
+        p = pending(sid, transcript, until)
+        if not p:
+            if read_meta(sid).get("status") == "queued":
+                write_meta(sid, status="skipped", updated=time.time())
+            return False
+        since, last_ts = p
+        write_meta(sid, cwd=cwd, status="running", trigger=trigger, updated=time.time(), offered=False)
+        print(f"== {time.strftime('%F %T')} {trigger} wrap {sid} (cwd: {cwd}, model: {MODEL}, "
+              f"since: {since or 'start'})", flush=True)
+        condensed = LOGDIR / f"{sid}.condensed.md"
+        condensed.write_text(condense(load(transcript), until))
+        print(f"condensed: {condensed.stat().st_size} bytes", flush=True)
+
+        allow = ["Read", "Edit", "Write", "Glob", "Grep", "Skill", "Agent", "Bash(cd *)", "Bash(ls *)",
+                 "Bash(rg *)", "Bash(fd *)", "Bash(jq *)", "Bash(python3 _scripts/gen-manifest.py)"]
+        allow += [r for g in READ_ONLY_GIT for r in (f"Bash(git {g}*)", f"Bash(git -C * {g}*)")]
+        allow += [f"Bash(gh {g}*)" for g in READ_ONLY_GH]
+
+        args = f"--auto --trigger {trigger} --transcript {condensed} --pkm {PKM}" + (f" --since {since}" if since else "")
+        proc = subprocess.run(
+            ["claude", "-p", f"/session-wrap {args}", "--model", MODEL, "--output-format", "json",
+             "--max-budget-usd", MAX_USD, "--permission-mode", "acceptEdits", "--permission-prompts", "none",
+             "--add-dir", PKM, "--add-dir", str(LOGDIR), "--allowedTools", ",".join(allow)],
+            cwd=cwd if Path(cwd).is_dir() else Path.home(), stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, env={**os.environ, "SESSION_WRAP_CHILD": "1"})
+        (LOGDIR / f"{sid}.result.json").write_text(proc.stdout)
+        try:
+            result = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            print(proc.stderr, flush=True)
+            result = {"is_error": True}
+        ok = not result.get("is_error")
+        if ok:
+            print(f"cost: ${result.get('total_cost_usd')}  turns: {result.get('num_turns')}  "
+                  f"denials: {len(result.get('permission_denials', []))}\n{result.get('result')}")
+            (LOGDIR / f"{sid}.wrapped").write_text(last_ts)
+            conts = sorted(Path(PKM, "journal", "_continuations").glob("*.md"), key=lambda f: f.stat().st_mtime)
+            write_meta(sid, status="done", continuation=str(conts[-1]) if conts else None, updated=time.time())
+        else:
+            write_meta(sid, status="failed", updated=time.time())
+        print(f"== {time.strftime('%F %T')} exit {proc.returncode}", flush=True)
+        return ok
+    finally:
+        lock.rmdir()
+
+
+if __name__ == "__main__":
+    if os.environ.get("SESSION_WRAP_CHILD"):  # the headless wrap's own hooks
+        sys.exit(0)
+    match sys.argv[1:]:
+        case [] | ["end"]:
+            on_end()
+        case ["stop"]:
+            on_stop()
+        case ["prompt"]:
+            on_prompt()
+        case ["start"]:
+            on_start()
+        case ["compact"]:
+            on_compact()
+        case ["--wrap", sid, transcript, cwd, *rest]:
+            wrap(sid, transcript, cwd, *rest)
+        case ["--watch", sid, transcript, cwd]:
+            watch(sid, transcript, cwd)
+        case ["condense", transcript]:
+            sys.stdout.write(condense(load(transcript)))
+        case ["condense", transcript, "--until", until]:
+            sys.stdout.write(condense(load(transcript), until))
+        case _:
+            sys.exit(__doc__)

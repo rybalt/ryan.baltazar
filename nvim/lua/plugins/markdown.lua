@@ -26,6 +26,12 @@ return {
       heading = {
         enabled = false, -- show raw #, ##, ### markers; treesitter handles styling
       },
+      -- Show raw <!-- comments --> and link syntax. The [text](url) collapse
+      -- itself is treesitter conceal, undone in config/autocmds.lua.
+      html = {
+        comment = { conceal = false },
+      },
+      link = { enabled = false },
       code = {
         sign = false,
         width = "block",    -- highlight extends only to longest code line
@@ -41,6 +47,29 @@ return {
         checked   = { icon = "☑" },
       },
     },
+  },
+
+  -- Markdown formatting: hard-wrap prose at 120 in the source so buffers can
+  -- run with wrap=false (keeps render-markdown table borders aligned, see
+  -- config/autocmds.lua). prettier wraps prose to print-width but never wraps
+  -- table cells.
+  {
+    "stevearc/conform.nvim",
+    opts = {
+      formatters_by_ft = {
+        markdown = { "prettier" },
+      },
+      formatters = {
+        prettier = {
+          prepend_args = { "--print-width", "120", "--prose-wrap", "always" },
+        },
+      },
+    },
+  },
+  -- Ensure the prettier binary is installed.
+  {
+    "mason-org/mason.nvim",
+    opts = { ensure_installed = { "prettier" } },
   },
 
   -- Focused reading/writing view (replaces olivetti-mode from Emacs).

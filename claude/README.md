@@ -1,31 +1,43 @@
 # Claude Code Configuration
 
-Global [Claude Code](https://docs.anthropic.com/en/docs/claude-code) preferences
-that apply to all projects.
+Global [Claude Code](https://docs.anthropic.com/en/docs/claude-code) configuration, in two modules.
 
-## Setup
+## `claude/`: every machine
 
-Symlink `CLAUDE_home.md` into your Claude Code config directory:
+| File | Deployed to | What it is |
+|---|---|---|
+| `CLAUDE_home.md` | `~/.claude/CLAUDE.md` | Preferences loaded into every session. |
+| `scripts/` | `~/.claude/scripts` | `session-wrap-hook`, plus the diffstack scripts the work loop calls. |
+| `statusline.sh` | `~/.claude/statusline.sh` | Status line: cwd, git, model, context, prompt cache, cost. |
+| `workflows/diffstack.js` | not linked | The work loop's workflow. It runs from the repo path. |
 
-```sh
-ln -s ~/.config/rybalt/claude/CLAUDE_home.md ~/.claude/CLAUDE.md
-```
+Deploying also links `~/.claude/skills/rbf` to `~/src/rb-forge/.claude/skills/rbf` when that checkout exists.
 
-This makes the preferences load automatically for every Claude Code session.
-Project-level `CLAUDE.md` files layer on top for project-specific additions.
+`CLAUDE_home.md` sets defaults. A repo's own `CLAUDE.md` wins where it defines its own dev loop or names where
+documents go.
 
-## Shell Tool Dependencies
+## `claude-work/`: the work machine only
 
-The preferences reference CLI tools that Claude will use in Bash calls.
-Install them with:
+| File | Deployed to | What it is |
+|---|---|---|
+| `rules/work.md` | `~/.claude/rules/work.md` | The Unity wiki rule and the diffstack dev loop. Claude Code loads every file in `~/.claude/rules/` beside `CLAUDE.md`. |
+| `agents/` | `~/.claude/agents/` | `diff-coder`, `diff-reviewer`. |
+| `skills/diff-review` | `~/.claude/skills/diff-review` | The review skill `diff-reviewer` runs. |
+
+Deselect `claude-work` on a personal machine: `./deploy/deploy.py --all` includes it.
+
+## Not tracked: `~/.claude/settings.json`
+
+It differs per machine and can hold API keys. Two things in it have to be set by hand:
+
+- `statusLine`: `{"type": "command", "command": "~/.claude/statusline.sh"}`.
+- Session wrap: `env.SESSION_WRAP_PKM` names the wiki the wraps go to (the script defaults to the work wiki), and the
+  `SessionEnd`, `PreCompact`, `Stop`, `UserPromptSubmit` and `SessionStart` hooks call
+  `~/.claude/scripts/session-wrap-hook` with `end`, `compact`, `stop`, `prompt` and `start`. The hook needs a
+  `/session-wrap` skill, which lives with the wiki.
+
+## Shell tool dependencies
 
 ```sh
 brew install ripgrep fd sd jq yq tree tokei
 ```
-
-## What's in CLAUDE.md
-
-- **Shell tools** — preferred CLI tools (`rg`, `fd`, `sd`, `jq`, `yq`, etc.)
-- **File formats** — when to use org-mode vs Markdown
-- **Org-mode conventions** — design question format, source file references
-- **Diff stack workflow** — small atomic diffs with user sign-off gates

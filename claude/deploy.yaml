@@ -1,3 +1,13 @@
 links:
   - source: CLAUDE_home.md
     target: ~/.claude/CLAUDE.md
+  - source: scripts
+    target: ~/.claude/scripts
+  - source: statusline.sh
+    target: ~/.claude/statusline.sh
+
+post_link:
+  # The rbf skill stays versioned with the CLI it describes, so link it from the
+  # rb-forge checkout where one exists. A machine without the checkout skips it.
+  - mkdir -p ~/.claude/skills
+  - test ! -d ~/src/rb-forge/.claude/skills/rbf || ln -sfn ~/src/rb-forge/.claude/skills/rbf ~/.claude/skills/rbf

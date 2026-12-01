@@ -13,7 +13,8 @@ this repo unless the task is to modify it.
 
 | Dir        | Symlinked to                            | What it is                                    | Read this first                                                                 |
 |------------|-----------------------------------------|-----------------------------------------------|---------------------------------------------------------------------------------|
-| `claude/`  | `~/.claude/CLAUDE.md`                   | Global Claude Code preferences (one .md file) | [claude/README.md](claude/README.md)                                            |
+| `claude/`  | `~/.claude/` (several links)            | Global Claude Code config for every machine   | [claude/README.md](claude/README.md)                                            |
+| `claude-work/` | `~/.claude/` (rules, agents, skill)  | Work-machine-only Claude config (diffstack)   | [claude/README.md](claude/README.md)                                            |
 | `fish/`    | `~/.config/fish`                        | Self-owned fish prompt + shell config         | [fish/PLAN.md](fish/PLAN.md) — design history + current behavior across Diffs 1–10 |
 | `ghostty/` | `~/Library/Application Support/com.mitchellh.ghostty/config` | Ghostty terminal config (single file)        | The file itself: [ghostty/config.ghostty](ghostty/config.ghostty)               |
 | `nvim/`    | `~/.config/nvim`                        | LazyVim-based config                          | Plugin layer in [nvim/lua/plugins/](nvim/lua/plugins/); upstream docs at <https://lazyvim.github.io> |
