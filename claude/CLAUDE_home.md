@@ -111,7 +111,7 @@ edits, implementation diffs, diff review, research. When in doubt, delegate; don
 **Pick the right agent (and model tier):**
 
 - Single-hop read-only lookup — "where/how is X", "does X exist", "find the pattern for X", "validate X against
-  the code" → `Explore` (`sonnet`). Returns the conclusion, not the file dump.
+  the code" → `Explore` (`haiku`; `sonnet` if it needs light reasoning). Returns the conclusion, not the file dump.
 - Multi-hop read-only _investigation_ — "verify X is set up", "audit the state of Y", "figure out whether Z
   reproduces / is wired / is up to date", where each probe shapes the next and the deliverable is a report →
   `general-purpose` (`sonnet`). It branches internally and hands back the reasoning chain you'd otherwise
@@ -122,9 +122,10 @@ edits, implementation diffs, diff review, research. When in doubt, delegate; don
   where it names none.
 - Plan design itself → `Plan`
 
-Model tiering (the `model` override on `Agent`): `sonnet` where the scope leaves little to decide (search, existence
-checks, pattern-following edits, a well-specified diff); `opus` at medium effort for judgment-heavy work (design, diff
-review, debugging from a hypothesis, a diff that sets a pattern later diffs build on). Delegated work runs at most on
+Model tiering (the `model` override on `Agent`): pick the cheapest model that can do the job, and delegate
+aggressively on that basis. Mechanical search / existence / pattern-finding → `haiku`; light research, synthesis,
+pattern-following edits or a well-specified diff → `sonnet`; judgment-heavy work (design, diff review, debugging from a
+hypothesis, a diff that sets a pattern later diffs build on) → `opus` at medium effort. Delegated work runs at most on
 `opus` at medium effort, whatever model the session runs on. Nothing inherits the session model.
 
 **Dispatch discipline:**
