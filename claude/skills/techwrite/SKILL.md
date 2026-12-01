@@ -13,7 +13,7 @@ description: >-
   brackets like `[a, b)`, `iff`, set and logic symbols) that Unity end-user docs
   forbid. Do NOT use this for anything a Unity *user* reads — manual pages under
   `Documentation/`, C# XML doc comments, `.mem.xml`, `CHANGELOG.md`, or release
-  notes; those route to the `enduser-docs` skill instead.
+  notes; those route to the `enduser-docs` skill where it is installed.
 ---
 
 # Personal Technical Writing (techwrite)
@@ -34,29 +34,32 @@ internal/repo READMEs and CI docs. When in doubt about whether prose is "interna
 it probably is — this skill's register fits most technical writing that isn't
 shipped to Unity users.
 
-**Out of scope — defer to `enduser-docs`:** anything a Unity user reads. Manual
+**Out of scope — defer to `enduser-docs` where it is installed:** anything a Unity
+user reads. Manual
 pages under `Documentation/`, C# XML doc comments (`<summary>`/`<param>`/…),
 `.mem.xml`, `CHANGELOG.md`, and release notes. If a file is user-facing, stop and
 say so rather than applying this skill's inversions to it.
 
 ## References and citation
 
-This skill **reuses the `enduser-docs` style library in place** rather than copying
-it. The reference root is:
+Where it is installed, this skill **reuses the `enduser-docs` style library in
+place** rather than copying it. The optional reference root is:
 
 ```
 ~/.claude/skills/enduser-docs/references/docs-style-learn-lxds/
 ```
 
-That path resolves from any working directory (`~/.claude/skills` is a symlink into
-the skills repo, and `enduser-docs` is a symlink into the unity repo). If it doesn't
-resolve, say so and fall back to stating the rule from general best practice.
+It exists only on machines with a Unity repo installed. Check once whether it
+resolves. If it doesn't, proceed silently from this skill's own rules,
+`CLAUDE.md` and `references/notation.md`: don't mention the missing library, and
+skip every step below that reads or cites it.
 
-Keep `enduser-docs`'s citation discipline: **every recommendation cites the
-basename of its source**, so the user can verify it. Disambiguate by directory only
+**Every recommendation cites the basename of its source**, so the user can verify
+it. Cite only sources that exist on this machine. Disambiguate by directory only
 on a basename collision. A source is one of:
 
 - an `enduser-docs` style/format basename (for example `use-active-voice.md`),
+  only when the reference root resolves,
 - `CLAUDE.md` — the user's standing conventions (source of truth; see below),
 - `notation.md` — this skill's notation catalog.
 
@@ -64,9 +67,11 @@ If a rule has no source, label it: "General best practice; not in the references
 
 ## Inherited rules (carry over unchanged)
 
-These mechanical rules are audience-independent — apply them exactly as
-`enduser-docs` states them, and cite the basename. Read the file when a passage
-looks like it might violate the rule; don't recite from memory.
+These mechanical rules are audience-independent. When the reference root
+resolves, apply them exactly as `enduser-docs` states them, and cite the basename;
+read the file when a passage looks like it might violate the rule, and don't
+recite from memory. When it doesn't resolve, apply the concerns below as general
+best practice and label them so.
 
 | Concern | Files (under the reference root) |
 |---|---|
@@ -77,7 +82,8 @@ looks like it might violate the rule; don't recite from memory.
 | Lists, tables, headings, formatting | `format/bullet-points.md`, `tables.md`, `titles-and-headers.md`, `text-formatting.md`, `notes-and-info-boxes.md` |
 | Unity term spellings | `terminology/terminology-list.md`, `terminology/unity-features-and-services.md` |
 
-**Inclusive language stays in force.** `style/inclusive-language/**` is about people,
+**Inclusive language stays in force,** with or without the library
+(`style/inclusive-language/**` where it resolves). It is about people,
 not reader skill level — it is not an "accessibility rule" you get to drop here.
 Apply it unchanged.
 
@@ -85,7 +91,8 @@ Apply it unchanged.
 
 For the user's audience-of-one, these `enduser-docs` rules flip. When you catch
 yourself about to apply the left column, apply the right column instead — and cite
-both the flipped `enduser-docs` basename and, where relevant, `notation.md`.
+`notation.md` where relevant, plus the flipped `enduser-docs` basename when the
+reference root resolves. The right column holds without the library.
 
 | Topic | `enduser-docs` rule | `techwrite` rule |
 |---|---|---|
@@ -149,6 +156,9 @@ no API doc model). Pick review or write.
    - Why: prefer interval notation for the user's audience (ranges.md inverted, notation.md)
    ```
 
+   Drop the `enduser-docs` basename (`ranges.md` here) when the reference root
+   doesn't resolve.
+
 4. Group findings by severity: structural/correctness first (wrong claim, a DQ with
    no status tag, a stale `file.cs:NN`), then style, then formatting nits. The user
    can stop reading once the rest is minor.
@@ -164,7 +174,8 @@ no API doc model). Pick review or write.
 
 ## Quality checks
 
-- **Cite a basename for every rule.** Uncited claims are unverifiable.
+- **Cite a basename for every rule,** from sources that exist on this machine.
+  Uncited claims are unverifiable.
 - **Don't invent rules.** Label anything outside the references as general best
   practice.
 - **Don't down-convert notation** (restated because it's the signature failure mode).
