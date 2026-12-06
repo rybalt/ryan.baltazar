@@ -17,6 +17,7 @@ this repo unless the task is to modify it.
 | `fish/`    | `~/.config/fish`                        | Self-owned fish prompt + shell config         | [fish/PLAN.md](fish/PLAN.md) — design history + current behavior across Diffs 1–10 |
 | `ghostty/` | `~/Library/Application Support/com.mitchellh.ghostty/config` | Ghostty terminal config (single file)        | The file itself: [ghostty/config.ghostty](ghostty/config.ghostty)               |
 | `nvim/`    | `~/.config/nvim`                        | LazyVim-based config                          | Plugin layer in [nvim/lua/plugins/](nvim/lua/plugins/); upstream docs at <https://lazyvim.github.io> |
+| `rex/`     | `~/.config/rex`                         | Rex terminal keybindings (`init.lua`)         | The file itself: [rex/init.lua](rex/init.lua)                                   |
 | `deploy/`  | n/a (the installer itself)              | Symlink/bootstrap script + baseline Brewfile  | [deploy/README.md](deploy/README.md)                                            |
 
 When a task touches only one of these directories, read its doc and stay
