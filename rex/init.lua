@@ -1,4 +1,4 @@
--- tmux: ~/.config/tmux/tmux.conf (prefix ctrl+space)
+-- tmux: ~/.config/tmux/tmux.conf, ~/.tmux.conf (prefix ctrl+space)
 rex.bind("ctrl+space>ctrl+space", "pane.send_key", { key = "ctrl+space" })
 rex.bind("ctrl+space>r", "client.config.reload")
 rex.bind("ctrl+space>e", "client.tab.new")
