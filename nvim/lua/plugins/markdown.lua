@@ -66,12 +66,6 @@ return {
       },
     },
   },
-  -- Ensure the prettier binary is installed.
-  {
-    "mason-org/mason.nvim",
-    opts = { ensure_installed = { "prettier" } },
-  },
-
   -- Focused reading/writing view (replaces olivetti-mode from Emacs).
   -- zen-mode hides sibling windows (explorer, splits) and centers the
   -- current buffer at a fixed width. Toggle on/off to switch between

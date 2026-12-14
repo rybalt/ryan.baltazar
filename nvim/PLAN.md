@@ -218,7 +218,7 @@ nvim --headless "+Lazy! install" +qa
 nvim --headless nvim/PLAN.md +'lua vim.defer_fn(function()
   local m = vim.api.nvim_exec2("messages", { output = true }).output
   if m:find("E%d+:") or m:find("[Ee]rror") then io.stderr:write(m, "\n") vim.cmd("cquit") else vim.cmd("qa!") end
-end, 1500)'
+end, 2500)'
 # H3 no LazyVim calls (Diff 1+); full-text match is empty from Diff 6
 rg -n 'LazyVim\.' nvim -g '!PLAN.md'
 # H4 health: write report, list ERROR lines (expect none)
@@ -268,7 +268,7 @@ unchanged.
 - Modify: [lua/plugins/colorscheme.lua](lua/plugins/colorscheme.lua) — delete the `LazyVim/LazyVim` block; `config`
   runs `setup(opts)` then `vim.cmd.colorscheme("catppuccin")`
 - Modify: [lua/plugins/lualine.lua](lua/plugins/lualine.lua) — interim: static
-  `opts = { options = { theme = "catppuccin", globalstatus = true } }` (stock sections); full port in Diff 4
+  `opts = { options = { theme = "auto", globalstatus = true } }` (stock sections); full port in Diff 4
 - Modify: [lua/plugins/blink.lua](lua/plugins/blink.lua) — add `version = "1.*"` (prebuilt fuzzy binary; LazyVim
   supplied it) and `event = { "InsertEnter", "CmdlineEnter" }`; remainder unchanged until Diff 2
 - Modify: [lua/plugins/markdown.lua](lua/plugins/markdown.lua) — delete the `mason-org/mason.nvim` block

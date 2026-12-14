@@ -1,12 +1,16 @@
 -- Catppuccin (replaces previous Monokai Pro setup). Auto-switches between
--- Latte (light) and Mocha (dark) following Vim's $background, which LazyVim
--- syncs with the macOS system appearance.
+-- Latte (light) and Mocha (dark) following Vim's $background, which
+-- auto-dark-mode syncs with the macOS system appearance.
 return {
   {
     "catppuccin/nvim",
     name = "catppuccin",
     lazy = false,
     priority = 1000,
+    config = function(_, opts)
+      require("catppuccin").setup(opts)
+      vim.cmd.colorscheme("catppuccin")
+    end,
     opts = {
       flavour = "auto",
       background = {
@@ -80,14 +84,6 @@ return {
           }
         end,
       },
-    },
-  },
-
-  -- Tell LazyVim to use it
-  {
-    "LazyVim/LazyVim",
-    opts = {
-      colorscheme = "catppuccin",
     },
   },
 }

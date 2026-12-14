@@ -1,14 +1,69 @@
--- Options are automatically loaded before lazy.nvim startup
--- Default options that are always set: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/options.lua
--- Add any additional options here
+vim.g.mapleader = " "
+vim.g.maplocalleader = "\\"
 
--- Keep CWD stable so workspace-root detection works reliably (see rb/workspace.lua)
-vim.opt.autochdir = false
+vim.g.autoformat = true
+vim.g.markdown_recommended_style = 0
 
--- Use the system clipboard as the default register. Plain y/p/d/c etc.
--- now exchange with the OS clipboard (no need for "+y or "+p prefixes).
--- LazyVim also sets this by default; re-pinning here for clarity.
-vim.opt.clipboard = "unnamedplus"
+local opt = vim.opt
+
+opt.autowrite = true
+-- Skip over SSH so OSC 52 integration works automatically.
+opt.clipboard = vim.env.SSH_CONNECTION and "" or "unnamedplus"
+opt.completeopt = "menu,menuone,noselect"
+opt.conceallevel = 2
+opt.confirm = true
+opt.cursorline = true
+opt.expandtab = true
+opt.fillchars = {
+  foldopen = vim.fn.nr2char(0xf47c),
+  foldclose = vim.fn.nr2char(0xf460),
+  fold = " ",
+  foldsep = " ",
+  diff = "╱",
+  eob = " ",
+}
+opt.foldlevel = 99
+opt.foldmethod = "indent"
+opt.foldtext = ""
+opt.formatoptions = "jcroqlnt"
+opt.grepformat = "%f:%l:%c:%m"
+opt.grepprg = "rg --vimgrep"
+opt.ignorecase = true
+opt.inccommand = "nosplit"
+opt.jumpoptions = "view"
+opt.laststatus = 3
+opt.linebreak = true
+opt.list = true
+opt.mouse = "a"
+opt.number = true
+opt.pumblend = 10
+opt.pumheight = 10
+opt.relativenumber = true
+opt.ruler = false
+opt.scrolloff = 4
+opt.shiftround = true
+opt.shiftwidth = 2
+opt.shortmess:append({ W = true, I = true, c = true, C = true })
+opt.showmode = false
+opt.sidescrolloff = 8
+opt.signcolumn = "yes"
+opt.smartcase = true
+opt.smartindent = true
+opt.smoothscroll = true
+opt.spelllang = { "en" }
+opt.splitbelow = true
+opt.splitkeep = "screen"
+opt.splitright = true
+opt.tabstop = 2
+opt.timeoutlen = 300
+opt.undofile = true
+opt.undolevels = 10000
+opt.updatetime = 200
+opt.virtualedit = "block"
+opt.wildmode = "longest:full,full"
+opt.winblend = 10
+opt.winminwidth = 5
+opt.wrap = false
 
 -- Neovide (GUI) configuration
 if vim.g.neovide then
@@ -40,15 +95,3 @@ if vim.g.neovide then
   vim.g.neovide_floating_shadow        = true
   vim.g.neovide_floating_corner_radius = 0.5
 end
-
--- Pseudo-transparency for floating windows and the completion popup menu.
--- Values 0–100 (higher = more transparent). Set outside the Neovide block
--- so the options are in effect if the config is ever used in terminal nvim.
-vim.opt.winblend  = 10
-vim.opt.pumblend  = 10
-
--- Restore the classic cmdline row below the statusline. LazyVim sets
--- cmdheight=0 because noice paints `:` in a popup; with noice's cmdline
--- routing disabled (see plugins/noice.lua) we need a real line for `:`
--- and `/` to render on.
-vim.opt.cmdheight = 1
