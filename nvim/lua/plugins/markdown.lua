@@ -48,39 +48,4 @@ return {
       },
     },
   },
-
-  -- Focused reading/writing view (replaces olivetti-mode from Emacs).
-  -- zen-mode hides sibling windows (explorer, splits) and centers the
-  -- current buffer at a fixed width. Toggle on/off to switch between
-  -- normal layout and focused view.
-  {
-    "folke/zen-mode.nvim",
-    cmd = "ZenMode",
-    keys = {
-      { "<leader>uz", "<cmd>ZenMode<cr>", desc = "Toggle zen mode" },
-    },
-    opts = {
-      window = {
-        backdrop = 1,       -- no screen dimming (keep 100% opacity)
-        width = 120,        -- absolute columns; matches request
-        height = 1,         -- full-height
-        options = {
-          number = false,
-          relativenumber = false,
-          signcolumn = "no",
-          cursorline = false,
-          foldcolumn = "0",
-        },
-      },
-      plugins = {
-        options = {
-          ruler = false,
-          showcmd = false,
-          laststatus = 0,
-        },
-        gitsigns = { enabled = false }, -- hide hunk indicators in zen
-        tmux = { enabled = false },
-      },
-    },
-  },
 }

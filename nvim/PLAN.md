@@ -400,7 +400,7 @@ blink opts (today's effective config, made explicit):
   (`.git` files match too, so worktrees and submodules resolve)
 - Modify: [lua/plugins/snacks.lua](lua/plugins/snacks.lua) — absorb `picker.lua` config (dropdown layout; files
   `hidden`, `follow`, `exclude = { ".git", ".vscode" }`; explorer list `<c-j>`/`<c-k>` = `false`); `explorer.enabled`;
-  `zen` = `{ toggles = { dim = false, git_signs = false }, show = { statusline = false }, win = { width = 120, backdrop = { transparent = false } } }`
+  `zen` = `{ toggles = { dim = false, git_signs = false }, show = { statusline = false }, win = { width = 120, backdrop = { transparent = false, blend = 99 } } }` (opaque, Normal-coloured; `blend` weights Normal against black, `100` disables the backdrop)
   plus `on_open` setting `number`/`relativenumber`/`signcolumn`/`cursorline`/`foldcolumn` off (zen-mode parity);
   curated keys table (above); `<leader>uz` zen, `<leader>wm`/`<leader>uZ` zoom move here from keymaps
 - New: [lua/plugins/whichkey.lua](lua/plugins/whichkey.lua) — `event = "VeryLazy"`, preset `classic`; groups:
@@ -419,13 +419,13 @@ blink opts (today's effective config, made explicit):
 
 #### Sign-off
 
-- [ ] `picker.lua` gone; no `getcwd()` scoping in any keymap
-- [ ] From a file in a subdirectory of a repo with cwd elsewhere, `<leader><space>` / `<leader>/` / `<leader>e` root at the repo
-- [ ] Dotfiles (`.claude/`, `.github/`) listed; `.git/` and `.gitignore`d paths hidden; `docs/` symlink followed
-- [ ] Explorer: `<C-j>`/`<C-k>` leave the explorer via smart-splits
-- [ ] `<leader>uz` shows a 120-col centered window with no dimming, no signs, no numbers; toggling restores layout
-- [ ] which-key popup shows every group label; no "+prefix" without a label
-- [ ] User sign-off
+- [x] `picker.lua` gone; no `getcwd()` scoping in any keymap
+- [x] From a file in a subdirectory of a repo with cwd elsewhere, `<leader><space>` / `<leader>/` / `<leader>e` root at the repo
+- [x] Dotfiles (`.claude/`, `.github/`) listed; `.git/` and `.gitignore`d paths hidden; `docs/` symlink followed
+- [x] Explorer: `<C-j>`/`<C-k>` leave the explorer via smart-splits
+- [x] `<leader>uz` shows a 120-col centered window with no dimming, no signs, no numbers; toggling restores layout
+- [x] which-key popup shows every group label; no "+prefix" without a label
+- [x] User sign-off
 
 ### Diff 4: UI, markdown, Claude, navigation ports
 
