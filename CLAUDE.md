@@ -16,7 +16,7 @@ this repo unless the task is to modify it.
 | `claude/`  | `~/.claude/CLAUDE.md`                   | Global Claude Code preferences (one .md file) | [claude/README.md](claude/README.md)                                            |
 | `fish/`    | `~/.config/fish`                        | Self-owned fish prompt + shell config         | [fish/PLAN.md](fish/PLAN.md) — design history + current behavior across Diffs 1–10 |
 | `ghostty/` | `~/Library/Application Support/com.mitchellh.ghostty/config` | Ghostty terminal config (single file)        | The file itself: [ghostty/config.ghostty](ghostty/config.ghostty)               |
-| `nvim/`    | `~/.config/nvim`                        | LazyVim-based config                          | Plugin layer in [nvim/lua/plugins/](nvim/lua/plugins/); upstream docs at <https://lazyvim.github.io> |
+| `nvim/`    | `~/.config/nvim`                        | Self-owned lazy.nvim config                   | [nvim/PLAN.md](nvim/PLAN.md)                                                    |
 | `deploy/`  | n/a (the installer itself)              | Symlink/bootstrap script + baseline Brewfile  | [deploy/README.md](deploy/README.md)                                            |
 
 When a task touches only one of these directories, read its doc and stay
@@ -60,9 +60,6 @@ for the full manifest schema and conflict-handling rules.
   layout from it.
 - `.agent-shell/` (gitignored) holds local agent-shell transcripts and
   screenshots — not part of the published config.
-- `nvim/README.md` is the stock LazyVim starter README and has no
-  project-specific content; treat the `nvim/lua/` tree as the source of
-  truth instead.
 - `archive/` holds retired configs (e.g. `archive/emacs/`) kept for reference.
   Nothing in `archive/` is deployable — `deploy/deploy.py` only discovers
   top-level subdirs with a `deploy.yaml`, and archived modules deliberately

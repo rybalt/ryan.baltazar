@@ -8,3 +8,5 @@ archived modules deliberately don't have one.
 
 - `emacs/` — Emacs config (minimal-emacs.d-based, custom navigator + C# LSP +
   org-mode notes). Archived 2026-05-11.
+- `nvim-PORT-PLAN.org` — Emacs → LazyVim port plan; superseded by the
+  self-owned config (`nvim/PLAN.md`). Archived 2026-12-15.

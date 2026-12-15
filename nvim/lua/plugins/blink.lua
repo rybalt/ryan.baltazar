@@ -2,6 +2,7 @@ return {
   {
     "saghen/blink.cmp",
     version = "1.*",
+    dependencies = { "rafamadriz/friendly-snippets" },
     event = { "InsertEnter", "CmdlineEnter" },
     opts = {
       keymap = { preset = "super-tab", ["<C-y>"] = { "select_and_accept" } },

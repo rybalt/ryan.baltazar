@@ -529,6 +529,7 @@ gitbrowse (`Snacks.gitbrowse`, n + x):
   plan; superseded by the self-owned config (`nvim/PLAN.md`). Archived 2026-12-<dd>."
 - Modify: [../CLAUDE.md](../CLAUDE.md) — `nvim/` layout row: "Self-owned lazy.nvim config", read-first →
   `nvim/PLAN.md`; drop the gotcha about `nvim/README.md` being the stock LazyVim README (per README DQ)
+- Modify: [lua/plugins/blink.lua](lua/plugins/blink.lua) — add `dependencies = { "rafamadriz/friendly-snippets" }` (kept row; Diff 2 dropped it with the LazyVim blink extra), pinned at the pre-rewrite commit `6cd7280`
 - Modify: `lazy-lock.json` — regenerate via H1 after `"+Lazy! clean"`; entry set = spec set exactly
 
 **Notes**
@@ -538,12 +539,12 @@ gitbrowse (`Snacks.gitbrowse`, n + x):
 
 #### Sign-off
 
-- [ ] Listed files gone; `PORT-PLAN.org` lives at `archive/nvim-PORT-PLAN.org` with history (`git log --follow`)
-- [ ] `archive/README.md` and root `CLAUDE.md` updated
-- [ ] `jq -r 'keys[]' nvim/lazy-lock.json` equals the plugin set in "Plugin disposition" (kept rows) + lazy.nvim
-- [ ] H1–H4 clean; `:Homepage` no longer exists
-- [ ] Manual: one full working session (markdown edit + Claude diff + git review) in Neovide with `NVIM_APPNAME=nvim-rewrite`
-- [ ] User sign-off
+- [x] Listed files gone; `PORT-PLAN.org` lives at `archive/nvim-PORT-PLAN.org` with history (`git log --follow`)
+- [x] `archive/README.md` and root `CLAUDE.md` updated
+- [x] `jq -r 'keys[]' nvim/lazy-lock.json` equals the plugin set in "Plugin disposition" (kept rows) + lazy.nvim
+- [x] H1–H4 clean; `:Homepage` no longer exists
+- [x] Manual: one full working session (markdown edit + Claude diff + git review) in Neovide with `NVIM_APPNAME=nvim-rewrite`
+- [x] User sign-off
 
 ---
 
