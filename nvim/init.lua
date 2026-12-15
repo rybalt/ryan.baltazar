@@ -1,4 +1,6 @@
 require("config.options")
+require("rb.commands")
 require("config.lazy")
 require("config.keymaps")
 require("config.autocmds")
+require("config.lsp")

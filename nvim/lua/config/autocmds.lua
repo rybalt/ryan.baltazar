@@ -130,7 +130,7 @@ vim.api.nvim_create_autocmd("FileType", {
     -- markdown: wrap OFF. render-markdown.nvim draws table borders as
     -- virtual text per screen-line; soft-wrapped rows get no border and
     -- shatter the grid. Prose is instead hard-wrapped at 120 in the source
-    -- by conform/prettier (see plugins/markdown.lua). Wide tables overflow
+    -- by conform/prettier (see plugins/format.lua). Wide tables overflow
     -- right -> horizontal scroll.
     -- text: keep soft-wrap (no table rendering, no source formatter).
     vim.opt_local.wrap            = not is_md
@@ -141,9 +141,6 @@ vim.api.nvim_create_autocmd("FileType", {
     if is_md then
       vim.opt_local.sidescroll    = 1 -- scroll 1 col at a time, not half-screen
       vim.opt_local.sidescrolloff = 8 -- keep 8 cols of context past the cursor
-      -- No format-on-save: prettier reflows whole files and pollutes diffs in
-      -- repo-owned markdown (e.g. CHANGELOGs). Run it on demand with <leader>cf.
-      vim.b[ev.buf].autoformat = false
       unconceal_markdown_links(ev.buf)
     end
   end,

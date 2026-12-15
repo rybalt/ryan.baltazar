@@ -100,6 +100,9 @@ if vim.lsp.inlay_hint then
   Snacks.toggle.inlay_hints():map("<leader>uh")
 end
 
+map("n", "<leader>cf", "<cmd>Rb format<cr>", { desc = "Format" })
+map("x", "<leader>cf", ":Rb format<cr>", { desc = "Format" })
+
 map("n", "<leader>ui", vim.show_pos, { desc = "Inspect Pos" })
 map("n", "<leader>uI", function() vim.treesitter.inspect_tree() vim.api.nvim_input("I") end, { desc = "Inspect Tree" })
 

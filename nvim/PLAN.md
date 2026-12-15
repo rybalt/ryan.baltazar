@@ -27,12 +27,14 @@ Load order: `init.lua` → `config.options` (leader, options) → `config.lazy` 
 
 | Component | Lives in | Notes |
 |---|---|---|
-| Entry | [init.lua](init.lua) | Four `require`s, in the order above |
+| Entry | [init.lua](init.lua) | Six `require`s, in the order above |
+| Commands | [lua/rb/commands.lua](lua/rb/commands.lua) | `:Rb` user command + subcommand registry; specs call `register(name, spec)` |
 | Bootstrap | [lua/config/lazy.lua](lua/config/lazy.lua) | lazy.nvim clone + `setup`; checker on, notify off; rtp trims carried |
 | Options | [lua/config/options.lua](lua/config/options.lua) | Carried LazyVim subset + user options + Neovide block |
 | Keymaps | [lua/config/keymaps.lua](lua/config/keymaps.lua) | Carried LazyVim subset + user maps; plugin-owned maps stay in specs |
 | Autocmds | [lua/config/autocmds.lua](lua/config/autocmds.lua) | Carried LazyVim subset + markdown/text block + unconceal hack |
 | LSP | [lua/config/lsp.lua](lua/config/lsp.lua), [lsp/lua_ls.lua](lsp/lua_ls.lua) | `vim.diagnostic.config`, `vim.lsp.enable("lua_ls")` (Diff 2) |
+| Hunks | [lua/rb/hunks.lua](lua/rb/hunks.lua) | `changed_ranges(buf)`: line ranges differing from HEAD (staged, unstaged, unsaved); `nil, "untracked"` when no HEAD version; `markdown_targets` widens them to paragraphs / list items; `crosses_literal` flags ranges a string / comment / fence straddles (Diff 2) |
 | Root | [lua/rb/root.lua](lua/rb/root.lua) | `git()` = `vim.fs.root(buf, ".git") or vim.fn.getcwd()`; used by picker, explorer, lualine, git (Diff 3) |
 | Plugin specs | [lua/plugins/](lua/plugins/) | One file per concern (table below) |
 
@@ -111,7 +113,7 @@ here is dropped.
 | `splitbelow`, `splitright`, `winminwidth=5`, `virtualedit="block"`, `wildmode="longest:full,full"` | |
 | `wrap=false`, `linebreak`, `spelllang={"en"}`, `shortmess+=WIcC`, `timeoutlen=300` | |
 | `statuscolumn` → `%!v:lua.require'snacks.statuscolumn'.get()` | |
-| `vim.g.markdown_recommended_style=0`, `vim.g.autoformat=true` | |
+| `vim.g.markdown_recommended_style=0`; `vim.g.autoformat` dropped (Diff 2: no format-on-save) | |
 
 **Autocmds**
 
@@ -145,7 +147,7 @@ here is dropped.
 | `<leader>l` Lazy, `<leader>fn` new file, `<leader>qq` quit all | |
 | `<leader>xl`/`<leader>xq` toggle loclist/quickfix | |
 | `<leader>cd` line diagnostics; `]e`/`[e`, `]w`/`[w` severity jumps | |
-| `<leader>cf` format, `<leader>uf`/`<leader>uF` autoformat toggles (buffer/global) — Diff 2 | |
+| `<leader>cf` → `:Rb format` (no autoformat toggles) — Diff 2 | |
 | toggles: `<leader>us` spell, `uw` wrap, `uL` relnum, `ul` number, `ud` diagnostics, `uc` conceal, `ub` background, `uh` inlay hints | |
 | `<leader>ui` inspect pos, `<leader>uI` inspect tree | |
 | `<leader>-`/`<leader>\|` split, `<leader>wd` close window, `<leader>wm`/`<leader>uZ` zoom, `<leader>uz` zen | |
@@ -222,7 +224,7 @@ end, 2500)'
 # H3 no LazyVim calls (Diff 1+); full-text match is empty from Diff 6
 rg -n 'LazyVim\.' nvim -g '!PLAN.md'
 # H4 health: write report, list ERROR lines (expect none)
-nvim --headless +'checkhealth <modules>' +'w! /tmp/nvim-rewrite-health.txt' +qa; rg -n 'ERROR' /tmp/nvim-rewrite-health.txt
+nvim --headless +'Lazy load blink.cmp conform.nvim' +'checkhealth <modules>' +'w! /tmp/nvim-rewrite-health.txt' +qa; rg -n 'ERROR' /tmp/nvim-rewrite-health.txt
 # H5 keymap presence: assert each listed lhs resolves
 nvim --headless +'lua for _, k in ipairs({ <lhs...> }) do assert(vim.fn.maparg(k, "n") ~= "", k) end' +qa
 ```
@@ -288,16 +290,16 @@ unchanged.
 
 #### Sign-off
 
-- [ ] `lazyvim.json` and the six listed plugin files are gone; `rg -n 'LazyVim\.' nvim -g '!PLAN.md'` is empty
-- [ ] `lua/config/lazy.lua` imports only `plugins`; no `LazyVim/LazyVim` spec anywhere
-- [ ] Every option/autocmd/keymap in the "Kept" tables (except Diff 2's format items) is present; none from "Dropped"
-- [ ] H1 exits 0; H2 exits 0 with no errors on a markdown file
-- [ ] H4 `lazy`/`snacks` report no ERROR
-- [ ] `lazy-lock.json` has no LazyVim, mason, roslyn, nvim-lspconfig, or LazyVim-core-only entries
-- [ ] Manual (`NVIM_APPNAME=nvim-rewrite nvim` and `... neovide`): catppuccin follows OS appearance; Neovide padding,
+- [x] `lazyvim.json` and the six listed plugin files are gone; `rg -n 'LazyVim\.' nvim -g '!PLAN.md'` is empty
+- [x] `lua/config/lazy.lua` imports only `plugins`; no `LazyVim/LazyVim` spec anywhere
+- [x] Every option/autocmd/keymap in the "Kept" tables (except Diff 2's format items) is present; none from "Dropped"
+- [x] H1 exits 0; H2 exits 0 with no errors on a markdown file
+- [x] H4 `lazy`/`snacks` report no ERROR
+- [x] `lazy-lock.json` has no LazyVim, mason, roslyn, nvim-lspconfig, or LazyVim-core-only entries
+- [x] Manual (`NVIM_APPNAME=nvim-rewrite nvim` and `... neovide`): catppuccin follows OS appearance; Neovide padding,
       blur, `<D-v>`/`<D-s>` work; `<C-h/j/k/l>` crosses tmux panes; markdown opens nowrap, no line numbers, links raw;
       `<leader><space>` and `<leader>e` open; `<leader>a*` Claude keys exist; `:messages` clean
-- [ ] User sign-off
+- [x] User sign-off
 
 ### Diff 2: Editing core — treesitter, blink, native LSP, conform
 
@@ -318,16 +320,37 @@ unchanged.
   enable inlay hints iff supported; `vim.lsp.enable("lua_ls")`
 - New: [lua/plugins/lsp.lua](lua/plugins/lsp.lua) — `folke/lazydev.nvim`, `ft = "lua"`, library: `${3rd}/luv/library`
   (`vim%.uv`), `snacks.nvim` (`Snacks`), `lazy.nvim`
-- New: [lua/plugins/format.lua](lua/plugins/format.lua) — conform; `event = "BufWritePre"`, `cmd = "ConformInfo"`;
+- New: [lua/plugins/format.lua](lua/plugins/format.lua) — conform; `cmd = "ConformInfo"` (no `BufWritePre` trigger);
   `formatters_by_ft = { lua = { "stylua" }, markdown = { "prettier" }, sh = { "shfmt" }, fish = { "fish_indent" } }`;
-  prettier `prepend_args = { "--print-width", "120", "--prose-wrap", "always" }` (moved from `markdown.lua`);
-  `format_on_save = function(buf)` → `nil` iff `vim.g.autoformat == false` or `vim.b[buf].autoformat == false`, else
-  `{ timeout_ms = 3000, lsp_format = "fallback" }`; `init` sets `formatexpr`
+  prettier `--print-width 120 --prose-wrap always` via `prepend_args` (moved from `markdown.lua`); no
+  `format_on_save`; `init` sets `formatexpr` and registers the `format` subcommand (range- and bang-aware;
+  `lsp_format = "fallback"`, `async = false`, `timeout_ms = 3000`; `vim.notify` names the formatter, WARN if none).
+  `:Rb format` formats only lines changed vs HEAD; `:Rb format!` the whole buffer (`conform.format`); an explicit
+  range exactly that range; untracked / non-repo files the whole buffer; no changes → "no changed hunks". Hunk and
+  range mode format each target in isolation, bottom-up: strip the common indent, `conform.format_lines` (stylua
+  `--column-width` / prettier `--print-width` narrowed by that indent; stylua indent type/width matched to it unless
+  its config sets them), re-indent, splice over exactly that range, so lines outside targets can't change
+  (`conform.format({ range })` can't promise that: it applies `range_args` formatters' output unrestricted and widens
+  over paired diffs, `runner.lua:271`). Skips leave the range as is: a syntax error (`parse error`; other failures
+  `formatter error: <stderr>`); a target that a string / comment / heredoc crosses at either edge (`string/comment`)
+  or, in markdown, a fence / front matter partially overlaps (`fence/front matter`), per treesitter. LSP-only
+  filetypes use `vim.lsp.buf.format({ range })` iff a client supports `rangeFormatting`, reverted if it edits outside
+  the range. A timeout or thrown error aborts with `format failed after N range(s)`, keeping earlier splices. One undo
+  step per run. Notify: `formatted N range(s) with <fmt>[; M skipped (<reason>)]`, WARN iff N = 0 < M. Code targets
+  are the changed lines; markdown targets widen to the paragraph or list item (treesitter `markdown` parser) — fences,
+  headings, front matter and blank lines bound them, fenced/indented code and front matter are never formatted, a pure
+  deletion rewraps the block containing it, list markers (`*`, `2)`, numbers) keep their original form
+- New: [lua/rb/hunks.lua](lua/rb/hunks.lua) — `changed_ranges(buf)`: `git show HEAD:<path>` (root via
+  `vim.fs.root(buf, ".git")`, 2 s timeout) vs buffer lines, `vim.diff` histogram; merged ascending current-side ranges
+  trimmed of blank edges, all-blank ranges dropped; pure deletions returned separately.
+  `markdown_targets(buf, ranges, deletions)`: per-line treesitter lookup → enclosing `list_item` or leaf block;
+  code/front-matter lines skipped. `crosses_literal(buf, ranges)`: treesitter check for a string / comment / heredoc
+  (markdown: fence / front matter) crossing a range edge
+- New: [lua/rb/commands.lua](lua/rb/commands.lua) — `:Rb` user command (`nargs = "+"`, `range`, `bang`) dispatching to
+  subcommands via `M.register(name, { impl, complete, range })`; unknown subcommand → ERROR notify listing known ones
 - Modify: [lua/plugins/markdown.lua](lua/plugins/markdown.lua) — delete the conform block
-- Modify: [lua/config/keymaps.lua](lua/config/keymaps.lua) — `<leader>cf` (n, x) `conform.format({ force = true, lsp_format = "fallback" })`;
-  `<leader>uf`/`<leader>uF` via `Snacks.toggle.new` over `vim.b.autoformat` / `vim.g.autoformat`
-- Modify: [init.lua](init.lua) — `require("config.lsp")` after lazy
-- Lua format-on-save off: FileType `lua` autocmd sets `vim.b.autoformat = false` (format on demand via `<leader>cf`)
+- Modify: [lua/config/keymaps.lua](lua/config/keymaps.lua) — `<leader>cf` (n) runs `:Rb format` (changed hunks), (x) formats the selection; no `uf`/`uF` toggles
+- Modify: [init.lua](init.lua) — `require("rb.commands")` after options; `require("config.lsp")` after lazy
 - [lua/config/lsp.lua](lua/config/lsp.lua) LspAttach also maps `gd` → `vim.lsp.buf.definition` (buffer-local)
 
 Parsers (`PARSERS`): LazyVim's 23 (`bash c diff html javascript jsdoc json lua luadoc luap markdown markdown_inline
@@ -355,20 +378,20 @@ blink opts (today's effective config, made explicit):
   reflects that. `sources.compat` disappears with LazyVim.
 - `lua_ls` formatting is the conform fallback only when no formatter applies.
 
-**Tests** — `headless: H1` · `headless: parsers` (`nvim --headless +'lua require("nvim-treesitter").install(<PARSERS>):wait(300000)' +qa`) · `headless: H2` · `headless: H4 (nvim-treesitter, vim.lsp, vim.treesitter, blink.cmp, conform)` · `headless: H5 (<leader>cf, <leader>uf)` · `manual`
+**Tests** — `headless: H1` · `headless: parsers` (`nvim --headless +'lua require("nvim-treesitter").install(<PARSERS>):wait(300000)' +qa`) · `headless: H2` · `headless: H4 (nvim-treesitter, vim.lsp, vim.treesitter, blink.cmp, conform)` · `headless: H5 (<leader>cf)` · `headless: :Rb exists (vim.api.nvim_get_commands({}).Rb ~= nil)` · `manual`
 
 #### Sign-off
 
-- [ ] User has run the `brew install` line; `tree-sitter --version` ≥ 0.26.1
-- [ ] All `PARSERS` installed (`:checkhealth nvim-treesitter` lists them, no ERROR)
-- [ ] `.lua`, `.md`, `.cs` buffers: `vim.treesitter.highlighter.active[buf]` non-nil; treesitter folds active
-- [ ] Opening a file under `nvim/lua/` attaches `lua_ls` (`:checkhealth vim.lsp`); `vim.uv`/`Snacks` resolve
-- [ ] `grn`/`gra`/`grr`/`gri`/`K` work in Lua (0.11 defaults; no custom LSP maps)
-- [ ] Markdown: `<leader>cf` reflows to 120 cols; save does not format. Lua: save runs stylua; `<leader>uf` disables it
-- [ ] blink: super-tab accepts; menu waits for ≥ 3 keyword chars and a pause; `.` / `:` trigger immediately; `<C-Space>` forces
-- [ ] Markdown links still render raw (`[text](url)`) with nvim-treesitter's queries on the rtp
-- [ ] H2 clean
-- [ ] User sign-off
+- [x] User has run the `brew install` line; `tree-sitter --version` ≥ 0.26.1
+- [x] All `PARSERS` installed (`:checkhealth nvim-treesitter` lists them, no ERROR)
+- [x] `.lua`, `.md`, `.cs` buffers: `vim.treesitter.highlighter.active[buf]` non-nil; treesitter folds active
+- [x] Opening a file under `nvim/lua/` attaches `lua_ls` (`:checkhealth vim.lsp`); `vim.uv`/`Snacks` resolve
+- [x] `grn`/`gra`/`grr`/`gri`/`K` work in Lua (0.11 defaults) plus buffer-local `gd` → definition
+- [x] Save never formats (any ft). `:Rb format` / `<leader>cf` (n) format only lines changed vs HEAD (staged, unstaged, unsaved; whole buffer if untracked; "no changed hunks" if clean; each target formats in isolation and lines outside targets never change; a fragment that doesn't parse is skipped with a reason; markdown hunks widen to their paragraph or list item, never into fences, headings or front matter, and blank-only edits format nothing; one `u` undoes the run); `:Rb format!` formats the buffer; `:'<,'>Rb format` and `<leader>cf` in visual format the selection; the notify names the formatter
+- [x] blink: super-tab accepts; menu waits for ≥ 3 keyword chars and a pause; `.` / `:` trigger immediately; `<C-Space>` forces
+- [x] Markdown links still render raw (`[text](url)`) with nvim-treesitter's queries on the rtp
+- [x] H2 clean
+- [x] User sign-off
 
 ### Diff 3: Snacks picker, explorer, zen + curated keymaps
 
@@ -536,14 +559,14 @@ Built-ins cover the prefix gate exactly. The delay differs: blink measures `auto
 keystroke. Plan: ship built-ins in Diff 2 and test manually (Diff 2 sign-off item). If the menu pops mid-word, port
 the 80-line `TextChangedI` debounce verbatim (minus `sources.compat`), with `auto_show = false`.
 
-### DQ: Keep format-on-save for Lua? `RESOLVED`
+### DQ: Format on save? `RESOLVED`
 
-**Resolution:** (b): Lua format-on-save off; `<leader>cf` on demand. Applied in Diff 2.
+**Resolution:** (c): no format-on-save for any filetype; `:Rb format` / `<leader>cf` on demand. Applied in Diff 2.
 
 Current behavior: stylua on save for Lua. Several config files use column-aligned `=` (`autocmds.lua`,
 `options.lua`, `keymaps.lua`) that stylua collapses, which suggests they were never saved through it. Options: (a)
 keep on-save and accept a one-time reformat in Diff 6; (b) set `vim.b.autoformat = false` for Lua and format on
-demand, like markdown.
+demand, like markdown; (c) no format-on-save for any filetype; format on demand.
 
 ### DQ: Keep blink `ghost_text` and `auto_brackets`? `RESOLVED`
 
