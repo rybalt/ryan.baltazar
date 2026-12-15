@@ -1,90 +1,121 @@
--- Git integration stack.
---
--- - Neogit: Magit-shaped UI (status, stage hunks, commit, branch, log)
--- - gitlinker.nvim: copy GitHub permalinks (replaces rb-github-link.el)
--- - gitsigns.nvim: inline hunk indicators + ]h/[h navigation (already
---   included by LazyVim defaults; no spec needed here)
---
--- Multi-repo picker (SPC gg pick-a-repo over the umbrella's sub-repos)
--- lands as a follow-up. For now Neogit operates on the BUFFER's nearest
--- git repo (not the editor's CWD, which is typically the umbrella root
--- with no .git of its own). See buffer_repo_root() below.
-
--- Resolve the git repo containing the current buffer, walking up from the
--- buffer's path (not from CWD — the umbrella root has no .git).
-local function buffer_repo_root()
-  local buf_path = vim.fn.expand("%:p")
-  local start = (buf_path ~= "" and vim.fn.fnamemodify(buf_path, ":h")) or vim.fn.getcwd()
-  local git = vim.fs.find(".git", { path = start, upward = true })[1]
-  return git and vim.fs.dirname(git) or nil
-end
-
-local function neogit_for_buffer(action)
-  local root = buffer_repo_root()
+local function root_or_warn()
+  local root = vim.fs.root(0, ".git")
   if not root then
     vim.notify("Not in a git repo", vim.log.levels.WARN)
-    return
   end
-  if action then
-    vim.cmd(string.format("Neogit cwd=%s %s", vim.fn.fnameescape(root), action))
-  else
-    require("neogit").open({ cwd = root })
-  end
+  return root
 end
 
+local function git_out(root, args)
+  local res = vim.system(vim.list_extend({ "git", "-C", root }, args), { text = true }):wait()
+  if res.code ~= 0 then
+    return nil
+  end
+  return vim.trim(res.stdout)
+end
+
+-- The diffstack script resolves repo and branch from its cwd, so cwd must be the buffer's repo.
+local function stack_base(root)
+  local script = vim.fn.expand("~/.claude/scripts/diffstack")
+  if vim.fn.executable(script) == 1 then
+    local res = vim.system({ script, "base" }, { cwd = root, text = true }):wait()
+    if res.code == 0 then
+      return vim.trim(res.stdout)
+    end
+  end
+  local head = git_out(root, { "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD" })
+  return git_out(root, { "merge-base", "HEAD", head and "origin/HEAD" or "origin/main" })
+end
+
+local function stack_history()
+  local root = root_or_warn()
+  if not root then
+    return
+  end
+  local base = stack_base(root)
+  if not base or base == "" then
+    vim.notify("No diffstack base or merge-base found", vim.log.levels.WARN)
+    return
+  end
+  vim.cmd("DiffviewFileHistory -C" .. vim.fn.fnameescape(root) .. " --range=" .. base .. "..HEAD")
+end
+
+local function browse_keys(lhs, desc, opts)
+  return {
+    lhs,
+    function()
+      Snacks.gitbrowse(opts)
+    end,
+    mode = { "n", "x" },
+    desc = desc,
+  }
+end
+
+local function copy_url(url)
+  vim.fn.setreg("+", url)
+  vim.notify("Copied " .. url, vim.log.levels.INFO, { title = "Git Browse" })
+end
+
+local copy_opts = { what = "permalink", notify = false, open = copy_url }
+
 return {
-  -- Magit-shaped git porcelain
   {
-    "NeogitOrg/neogit",
-    cmd = "Neogit",
-    keys = {
-      { "<leader>gg", function() neogit_for_buffer() end,         desc = "Neogit status (buffer's repo)" },
-      { "<leader>gL", function() neogit_for_buffer("log") end,    desc = "Neogit log" },
-      { "<leader>gC", function() neogit_for_buffer("commit") end, desc = "Neogit commit" },
-      { "<leader>gp", function() neogit_for_buffer("pull") end,   desc = "Neogit pull" },
-      { "<leader>gP", function() neogit_for_buffer("push") end,   desc = "Neogit push" },
-    },
-    dependencies = {
-      "nvim-lua/plenary.nvim",
-      "sindrets/diffview.nvim",
-    },
+    "lewis6991/gitsigns.nvim",
+    event = { "BufReadPre", "BufNewFile" },
     opts = {
-      graph_style = "unicode",
-      disable_hint = false,
-      integrations = {
-        diffview = true,
-        -- telescope / fzf / snacks fallbacks are auto-detected
+      signs = {
+        add = { text = "▎" },
+        change = { text = "▎" },
+        delete = { text = "" },
+        topdelete = { text = "" },
+        changedelete = { text = "▎" },
+        untracked = { text = "▎" },
       },
-      -- Open Neogit in a full tab so it doesn't fight for split space
-      kind = "tab",
+      signs_staged = {
+        add = { text = "▎" },
+        change = { text = "▎" },
+        delete = { text = "" },
+        topdelete = { text = "" },
+        changedelete = { text = "▎" },
+      },
+      on_attach = function(buffer)
+        local gs = require("gitsigns")
+
+        local function map(mode, l, r, desc)
+          vim.keymap.set(mode, l, r, { buffer = buffer, desc = desc, silent = true })
+        end
+
+        -- stylua: ignore start
+        map("n", "]h", function()
+          if vim.wo.diff then
+            vim.cmd.normal({ "]c", bang = true })
+          else
+            gs.nav_hunk("next")
+          end
+        end, "Next Hunk")
+        map("n", "[h", function()
+          if vim.wo.diff then
+            vim.cmd.normal({ "[c", bang = true })
+          else
+            gs.nav_hunk("prev")
+          end
+        end, "Prev Hunk")
+        map("n", "]H", function() gs.nav_hunk("last") end, "Last Hunk")
+        map("n", "[H", function() gs.nav_hunk("first") end, "First Hunk")
+        map("n", "<leader>ghs", function() gs.stage_hunk() end, "Stage Hunk")
+        map("n", "<leader>ghr", function() gs.reset_hunk() end, "Reset Hunk")
+        map("x", "<leader>ghs", function() gs.stage_hunk({ vim.fn.line("."), vim.fn.line("v") }) end, "Stage Hunk")
+        map("x", "<leader>ghr", function() gs.reset_hunk({ vim.fn.line("."), vim.fn.line("v") }) end, "Reset Hunk")
+        map("n", "<leader>ghS", gs.stage_buffer, "Stage Buffer")
+        map("n", "<leader>ghR", gs.reset_buffer, "Reset Buffer")
+        map("n", "<leader>ghp", gs.preview_hunk_inline, "Preview Hunk Inline")
+        map("n", "<leader>ghb", function() gs.blame_line({ full = true }) end, "Blame Line")
+        map({ "o", "x" }, "ih", ":<C-U>Gitsigns select_hunk<CR>", "GitSigns Select Hunk")
+        -- stylua: ignore end
+      end,
     },
   },
 
-  -- GitHub permalink copier (replaces rb-github-link.el)
-  -- Normal mode: line link. Visual mode: range link.
-  -- Falls back to branch when HEAD isn't on a remote (same as the Emacs version).
-  {
-    "ruifm/gitlinker.nvim",
-    dependencies = { "nvim-lua/plenary.nvim" },
-    keys = {
-      {
-        "<leader>gy",
-        function() require("gitlinker").get_buf_range_url("n") end,
-        desc = "Copy GitHub permalink (line)",
-      },
-      {
-        "<leader>gy",
-        function() require("gitlinker").get_buf_range_url("v") end,
-        mode = "v",
-        desc = "Copy GitHub permalink (range)",
-      },
-    },
-    opts = {
-      mappings = nil, -- suppress plugin defaults; we bind via `keys` above
-    },
-  },
-
-  -- Side-by-side diff review (ediff/vdiff replacement)
   {
     "sindrets/diffview.nvim",
     cmd = { "DiffviewOpen", "DiffviewClose", "DiffviewFileHistory" },
@@ -92,22 +123,55 @@ return {
       {
         "<leader>gd",
         function()
-          local root = buffer_repo_root()
-          if not root then
-            vim.notify("Not in a git repo", vim.log.levels.WARN)
-            return
+          local root = root_or_warn()
+          if root then
+            vim.cmd("DiffviewOpen -C" .. vim.fn.fnameescape(root))
           end
-          vim.cmd("DiffviewOpen -C" .. vim.fn.fnameescape(root))
         end,
         desc = "Diffview (buffer's repo)",
       },
-      { "<leader>gh", "<cmd>DiffviewFileHistory %<cr>", desc = "Diffview file history (current file)" },
+      {
+        "<leader>gf",
+        function()
+          local root = root_or_warn()
+          if root then
+            vim.cmd("DiffviewFileHistory -C" .. vim.fn.fnameescape(root) .. " %")
+          end
+        end,
+        desc = "File history",
+      },
+      {
+        "<leader>gf",
+        function()
+          -- '< and '> only update on leaving visual mode, so read the live selection instead.
+          local a, b = vim.fn.line("v"), vim.fn.line(".")
+          vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+          local root = root_or_warn()
+          if root then
+            vim.cmd(("%d,%dDiffviewFileHistory -C%s"):format(math.min(a, b), math.max(a, b), vim.fn.fnameescape(root)))
+          end
+        end,
+        mode = "x",
+        desc = "Line-range history",
+      },
+      {
+        "<leader>gF",
+        function()
+          local root = root_or_warn()
+          if root then
+            vim.cmd("DiffviewFileHistory -C" .. vim.fn.fnameescape(root))
+          end
+        end,
+        desc = "Repo history",
+      },
+      { "<leader>gS", stack_history, desc = "Diffstack history (accepted..HEAD)" },
+      { "<leader>gq", "<cmd>DiffviewClose<cr>", desc = "Diffview close" },
     },
     opts = {},
     config = function(_, opts)
       -- Re-configure diffview on VimResized so layout adapts to terminal width
       local function configure_diffview()
-        local layout = vim.o.columns >= 160 and "diff2_horizontal" or "diff1_plain"
+        local layout = vim.o.columns >= 160 and "diff2_horizontal" or "diff2_vertical"
         require("diffview").setup(vim.tbl_deep_extend("force", opts, {
           view = {
             default = { layout = layout },
@@ -118,5 +182,14 @@ return {
       configure_diffview()
       vim.api.nvim_create_autocmd("VimResized", { callback = configure_diffview })
     end,
+  },
+
+  {
+    "folke/snacks.nvim",
+    keys = {
+      browse_keys("<leader>gB", "Git browse (open)"),
+      browse_keys("<leader>gY", "Git browse (copy URL)", copy_opts),
+      browse_keys("<leader>gy", "Git browse (copy URL)", copy_opts),
+    },
   },
 }

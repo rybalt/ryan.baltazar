@@ -511,13 +511,13 @@ gitbrowse (`Snacks.gitbrowse`, n + x):
 
 #### Sign-off
 
-- [ ] `lazy-lock.json` has no neogit, gitlinker, plenary entries
-- [ ] `]h`/`[h` move between hunks; `<leader>ghs` on a visual range stages only those lines (`git diff --cached`)
-- [ ] `<leader>gS` on this branch (after `diffstack init`) shows `accepted..HEAD`; on a branch with no ref it shows `$(git merge-base HEAD origin/HEAD)..HEAD`
-- [ ] `<leader>gd`, `<leader>gf`, `<leader>gF` open on the buffer's repo with cwd set elsewhere
-- [ ] `<leader>gY` on a visual range copies a commit-pinned GitHub URL with `#L<a>-L<b>`
-- [ ] Diffview layout flips at 160 columns on resize
-- [ ] User sign-off
+- [x] `lazy-lock.json` has no neogit, gitlinker, plenary entries
+- [x] `]h`/`[h` move between hunks; `<leader>ghs` on a visual range stages only those lines (`git diff --cached`)
+- [x] `<leader>gS` on this branch (after `diffstack init`) shows `accepted..HEAD`; on a branch with no ref it shows `$(git merge-base HEAD origin/HEAD)..HEAD`
+- [x] `<leader>gd`, `<leader>gf`, `<leader>gF` open on the buffer's repo with cwd set elsewhere
+- [x] `<leader>gY` on a visual range copies a commit-pinned GitHub URL with `#L<a>-L<b>`
+- [x] Diffview layout flips at 160 columns on resize
+- [x] User sign-off
 
 ### Diff 6: Cleanup, archive, lockfile
 
