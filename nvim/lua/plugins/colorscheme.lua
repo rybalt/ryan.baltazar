@@ -23,10 +23,7 @@ return {
         comments = { "italic" },
       },
       integrations = {
-        cmp = true,
         gitsigns = true,
-        nvimtree = true,
-        telescope = { enabled = true },
         treesitter = true,
         native_lsp = {
           enabled = true,

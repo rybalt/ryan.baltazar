@@ -430,7 +430,7 @@ blink opts (today's effective config, made explicit):
 ### Diff 4: UI, markdown, Claude, navigation ports
 
 **Files**
-- Rewrite: [lua/plugins/lualine.lua](lua/plugins/lualine.lua) — static opts: theme `catppuccin`, `globalstatus`;
+- Rewrite: [lua/plugins/lualine.lua](lua/plugins/lualine.lua) — static opts: theme `catppuccin-nvim` (follows the active flavour; `catppuccin` does not resolve), `globalstatus`;
   `a` mode; `b` `{ "branch", fmt = compress_branch }`; `c` root name (basename of `rb.root.git()`, dot/hyphen
   abbreviated iff > 8 chars, `󱉭 ` prefix), diagnostics, filetype icon, `{ "filename", path = 1 }`; `x` diff from
   `vim.b.gitsigns_status_dict`; `y` progress + location; `z` empty. `compress_branch` and `abbreviate_dot_hyphen`
@@ -453,13 +453,13 @@ blink opts (today's effective config, made explicit):
 
 #### Sign-off
 
-- [ ] `rg -n 'root_dir|LazyVim' nvim/lua` empty
-- [ ] Statusline: long namespaced branch → `first/…/leaf`; root `com.unity.xr.hands` → `c.u.x.h`; `rybalt` unabbreviated
-- [ ] Mode chevron is the only element changing color on mode switch (lualine override intact) in mocha and latte
-- [ ] Icons render in picker, explorer, statusline, render-markdown
-- [ ] Claude: `/ide` from a tmux pane connects; `<leader>as` sends a selection; a proposed diff accepts with `<leader>aa`
-- [ ] `<C-h/j/k/l>` crosses nvim splits and tmux panes
-- [ ] User sign-off
+- [x] `rg -n 'root_dir|LazyVim' nvim/lua -g '!example.lua' -g '!git.lua'` empty (Diffs 5–6 remove those two)
+- [x] Statusline: long namespaced branch → `first/…/leaf`; root `com.unity.xr.hands` → `c.u.x.h`; `rybalt` unabbreviated
+- [x] Mode chevron is the only element changing color on mode switch (lualine override intact) in mocha and latte
+- [x] Icons render in picker, explorer, statusline, render-markdown
+- [x] Claude: `/ide` from a tmux pane connects; `<leader>as` sends a selection; a proposed diff accepts with `<leader>aa`
+- [x] `<C-h/j/k/l>` crosses nvim splits and tmux panes
+- [x] User sign-off
 
 ### Diff 5: Git — gitsigns, diffview, gitbrowse
 
