@@ -15,16 +15,76 @@ local function git_out(root, args)
 end
 
 -- The diffstack script resolves repo and branch from its cwd, so cwd must be the buffer's repo.
-local function stack_base(root)
+local function diffstack_base(root)
   local script = vim.fn.expand("~/.claude/scripts/diffstack")
-  if vim.fn.executable(script) == 1 then
-    local res = vim.system({ script, "base" }, { cwd = root, text = true }):wait()
-    if res.code == 0 then
-      return vim.trim(res.stdout)
-    end
+  if vim.fn.executable(script) ~= 1 then
+    return nil
   end
+  local res = vim.system({ script, "base" }, { cwd = root, text = true }):wait()
+  if res.code == 0 then
+    return vim.trim(res.stdout)
+  end
+end
+
+local function branch_base(root)
   local head = git_out(root, { "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD" })
   return git_out(root, { "merge-base", "HEAD", head and "origin/HEAD" or "origin/main" })
+end
+
+local function stack_base(root)
+  return diffstack_base(root) or branch_base(root)
+end
+
+local gutter_modes = {
+  { name = "Working set" },
+  {
+    name = "Current commit",
+    tag = "HEAD~1",
+    resolve = function(root)
+      return git_out(root, { "rev-parse", "--verify", "--quiet", "HEAD~1" }) and "HEAD~1"
+    end,
+  },
+  { name = "Stack", tag = "stack", resolve = diffstack_base },
+  { name = "Branch vs main", tag = "main", resolve = branch_base },
+}
+
+local function cycle_gutter_base()
+  local root = root_or_warn()
+  if not root then
+    return
+  end
+  local cur = 1
+  for i, m in ipairs(gutter_modes) do
+    if m.tag == vim.g.rb_gitbase_tag then
+      cur = i
+    end
+  end
+  for k = 1, #gutter_modes do
+    local m = gutter_modes[(cur + k - 1) % #gutter_modes + 1]
+    local rev = m.resolve and m.resolve(root)
+    if not m.resolve or (rev and rev ~= "") then
+      require("gitsigns").change_base(rev, true, function(err)
+        vim.schedule(function()
+          if err then
+            vim.notify(m.name .. ": " .. err, vim.log.levels.ERROR, { title = "Gutter base" })
+            require("gitsigns").change_base(nil, true)
+            vim.g.rb_gitbase_tag = nil
+          else
+            vim.g.rb_gitbase_tag = m.tag
+            local sha = m.resolve
+                and rev ~= "HEAD~1"
+                and (" " .. (git_out(root, { "rev-parse", "--short", rev }) or rev))
+              or ""
+            vim.notify(m.name .. sha, vim.log.levels.INFO, { title = "Gutter base" })
+          end
+          pcall(require("lualine").refresh)
+          vim.cmd.redrawstatus()
+        end)
+      end)
+      return
+    end
+    vim.notify(m.name .. " skipped: no base resolved", vim.log.levels.INFO, { title = "Gutter base" })
+  end
 end
 
 local function stack_history()
@@ -62,6 +122,9 @@ return {
   {
     "lewis6991/gitsigns.nvim",
     event = { "BufReadPre", "BufNewFile" },
+    keys = {
+      { "<leader>gm", cycle_gutter_base, desc = "Cycle gutter base" },
+    },
     opts = {
       signs = {
         add = { text = "▎" },

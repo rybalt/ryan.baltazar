@@ -546,6 +546,51 @@ gitbrowse (`Snacks.gitbrowse`, n + x):
 - [x] Manual: one full working session (markdown edit + Claude diff + git review) in Neovide with `NVIM_APPNAME=nvim-rewrite`
 - [x] User sign-off
 
+### Diff 7: Gutter base modes `manual`
+
+**Files**
+- Modify: [lua/plugins/git.lua](lua/plugins/git.lua) — split `stack_base()` into `diffstack_base(root)` (script only,
+  `nil` on failure) and `branch_base(root)` (the `merge-base` fallback); `stack_base(root)` =
+  `diffstack_base(root) or branch_base(root)` so `<leader>gS` is unchanged; add the mode cycle and `<leader>gm`
+- Modify: [lua/plugins/lualine.lua](lua/plugins/lualine.lua) — base tag in `lualine_x` before `diff`
+
+`<leader>gm` (n, global key in the gitsigns spec `keys`, not `on_attach`) cycles the gutter base for all buffers via
+`require("gitsigns").change_base(rev, true)`:
+
+| # | Mode | `rev` | Tag | Resolved |
+|---|---|---|---|---|
+| 1 | Working set (default) | `nil` (index) | none | — |
+| 2 | Current commit | `"HEAD~1"` | `HEAD~1` | symbolic |
+| 3 | Stack | `diffstack_base(root)` | `stack` | once, on switch |
+| 4 | Branch vs main | `branch_base(root)` | `main` | once, on switch |
+
+- `root` = the current buffer's repo (`vim.fs.root(0, ".git")`); outside a repo, WARN and no-op.
+- A mode whose base doesn't resolve (no diffstack ref, no merge-base, root commit for `HEAD~1` via
+  `git rev-parse --verify --quiet HEAD~1`) is skipped with an INFO notify naming it; the cycle continues to the next
+  mode. If no non-default mode resolves, land on mode 1.
+- On each switch, `vim.notify` the mode name and resolved short SHA (modes 3–4), title `Gutter base`.
+- State: `vim.g.rb_gitbase_tag` (string or `nil`) holds the tag; lualine renders it with a `cond` so mode 1 shows
+  nothing. Lualine's `diff` component reads gitsigns' status dict, so its counts follow the base without changes.
+
+**Notes**
+- gitsigns always diffs the buffer against the base, so modes 2–4 include uncommitted edits. A pure `rev..rev` view
+  stays with `<leader>gS` / diffview.
+- `stage_hunk` in modes 2–4 stages hunks computed against the non-index base; not guarded.
+- Modes 3–4 store a SHA resolved in the current buffer's repo. If another attached buffer's repo can't resolve the rev, gitsigns aborts the global switch; the callback notifies ERROR and resets every buffer to mode 1.
+
+**Tests** — `headless: H2` · `headless: H5 (<leader>gm, <leader>gS)` · `headless: cycle` (in this repo, open a
+tracked file, call the `<leader>gm` rhs 4× and assert `vim.g.rb_gitbase_tag` walks `HEAD~1` → `stack` or skip →
+`main` → `nil`) · `manual`
+
+#### Sign-off
+
+- [x] `<leader>gm` cycles 1→2→3→4→1 with a notify per switch; lualine tag matches
+- [x] Mode 2 gutter on a file the last commit touched shows that commit's hunks
+- [x] Mode 3 on a branch with a diffstack ref shows only the stack's hunks; without one it is skipped
+- [x] Mode 4 shows the whole branch vs `merge-base HEAD origin/HEAD`
+- [x] `<leader>gS` still behaves as in Diff 5
+- [x] User sign-off
+
 ---
 
 ## Design questions

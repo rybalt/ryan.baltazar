@@ -76,7 +76,17 @@ return {
           { "filetype", icon_only = true, separator = "", padding = { left = 1, right = 0 } },
           { "filename", path = 1 },
         },
-        lualine_x = { { "diff", source = git_diff } },
+        lualine_x = {
+          {
+            function()
+              return "󰊢 " .. vim.g.rb_gitbase_tag
+            end,
+            cond = function()
+              return vim.g.rb_gitbase_tag ~= nil
+            end,
+          },
+          { "diff", source = git_diff },
+        },
         lualine_y = { "progress", "location" },
         lualine_z = {},
       },
